@@ -33,7 +33,7 @@ Fuera de alcance: `pendientes`, `puede-desplegar`, `confirmar`, `estado-cron`, c
 
 - [x] D1. Pruebas del despachador (RED observado: 68 pruebas, 67 fallan, 1 pasa, la de la corrida manual que fija el comportamiento de hoy). Ruta: directa.
 - [x] D2. `deploy/despachar.sh` y modos de `deploy/deploy.sh` (GREEN: 68 pruebas, 306 aserciones). Ruta: directa.
-- [ ] D3. Verificación (`bash -n`, prueba enfocada, suite completa, Pint) y PR a main. Ruta: directa.
+- [x] D3. Verificación (`bash -n`, prueba enfocada, suite completa, Pint) y PR a main. Ruta: directa. Commit de código `e4d9d79`.
 
 ## Criterios de aceptación
 
@@ -56,3 +56,4 @@ Fuera de alcance: `pendientes`, `puede-desplegar`, `confirmar`, `estado-cron`, c
 
 - 2026-12-02: documento creado antes de la primera escritura de código.
 - 2026-12-02: RED con `deploy/despachar.sh` ausente (salida 127) y `deploy.sh` sin modos; GREEN tras el despachador y `DEPLOY_REF`/`DEPLOY_MODE=revert` en `deploy.sh`. La prueba de PATH mínimo (CageFS) no se automatiza: en Git for Windows quitar `/usr/bin` deja sin git a la propia prueba.
+- 2026-12-02: verificación sobre `e4d9d79`: `bash -n` de ambos scripts sin errores; prueba enfocada 68/68 (306 aserciones); suite completa 3916 pruebas, 3908 pasan, 8 omitidas, 0 fallas; `pint --test` pasa. Nada se probó contra el servidor real (sin SSH).
