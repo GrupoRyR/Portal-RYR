@@ -1,6 +1,6 @@
 # Estado del proyecto — Portal RYR
 
-Resumen para retomar el trabajo (personas o agentes) sin depender de conversaciones anteriores. Actualizado: 2026-11-17.
+Resumen para retomar el trabajo (personas o agentes) sin depender de conversaciones anteriores. Actualizado: 2026-12-02.
 
 ## 1. Qué es y dónde está
 
@@ -41,6 +41,15 @@ Portal de Aplicaciones del Grupo Empresarial RYR (Segurex Latam + Soluciones y D
 - **Asistente del portal** (`odd/tasks/asistente.md`, ola 3), aprobado por Jhon como líder de IA. Página `/asistente` que responde con lo que la cuenta activa ya ve, con Claude Haiku 5.5 (personas) y Sonnet 5.5 (editores) por el SDK oficial de PHP, las mismas herramientas de solo lectura del conector, presupuesto mensual de US$ 20, proveedores enchufables (DeepSeek por verificar) y un proveedor secundario opcional. Los editores reciben borradores de anuncios que solo se publican con su confirmación. Fusionado en `main` (rama `feat/asistente`). Apagado por defecto (`PORTAL_ASSISTANT_ENABLED`, interruptor de Configuración y `ANTHROPIC_API_KEY`, `docs/despliegue.md` §1.23; manual §15).
 - **Conector de Claude (MCP)** (`odd/tasks/conector-mcp.md`), aprobado por Jhon como líder de IA el 2026-10-30. Cada persona conecta su Claude, incluso una cuenta personal, y Claude lee lo que ella ya ve en el portal. Solo lectura. Cadena de PR #80, #82, #84, #85, #86 y la del manual (§10 de `docs/manual-administracion.md`), fusionada en `main`. Apagado por defecto (`PORTAL_MCP_ENABLED`, `docs/despliegue.md` §1.15). C3b (`mis_tareas` y `mis_aprobaciones`) se fusionó en `main` desde la rama `feat/tareas-3-completar`, junto con «Completar» firmado (T3 de `odd/tasks/tareas-aprobaciones.md`).
 - **Bloques del nuevo inicio** (`odd/tasks/inicio-bloques.md`, rama `feat/inicio-bloques`, fusionada en `main`): el inicio muestra Mercados (TRM y euro), Panel gerencial (solo Gerencia), Noticias, Catálogos y categorías, Tareas pendientes con «Completar» y Estado de TI. Cada bloque se oculta si no tiene qué mostrar o la persona no puede verlo. Con todos los bloques, el inicio corre un número fijo de consultas (22). Incluye `public/build` con el cambio de cierre de sesión (avisos del celular). Está en `main`; aún no está en producción.
+
+### 2026-12-02
+
+**Despachador de despliegue por llave restringida** (PR #127, fusionado en `main` con el merge `6693675`). El coordinador de la oficina puede desplegar el Portal con una llave que solo ejecuta `deploy/despachar.sh`, con las órdenes `ping`, `previsualizar`, `desplegar`, `estado` y `revertir`. Órdenes, códigos de salida y límites de `revertir` en `docs/despliegue.md` §2.2.1. Las pruebas corren contra repositorios git temporales; todavía no se probó contra el servidor real.
+
+**Pendientes para Jhon:**
+
+- [ ] Crear la llave `portal-ryr-deploy` sin frase de paso y autorizarla en `~/.ssh/authorized_keys` con la restricción de `deploy/despachar.sh` (`docs/despliegue.md` §2.2.1).
+- [ ] Hacer el primer despliegue a mano con `bash deploy/deploy.sh`, porque el servidor aún no tiene el despachador.
 
 ### 2026-11-17
 
