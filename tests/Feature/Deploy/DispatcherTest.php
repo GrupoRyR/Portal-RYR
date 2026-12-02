@@ -523,6 +523,39 @@ class DispatcherTest extends TestCase
         $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         $this->assertStringContainsString("previous: {$previous}\n", $process->getOutput());
         $this->assertStringContainsString("deployed: {$release}\n", $process->getOutput());
+        $this->assertStringContainsString("deploy running: no\n", $process->getOutput());
+    }
+
+    public function test_estado_says_a_deploy_is_running_without_touching_its_lock(): void
+    {
+        $this->repos();
+        $owner = $this->liveProcess();
+
+        try {
+            $this->writeLock($owner['pid']);
+            touch($this->lockDir(), time() - 3 * 60 * 60);
+
+            $process = $this->dispatch('estado');
+        } finally {
+            $owner['process']->stop(0);
+        }
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString("deploy running: yes (pid {$owner['pid']})\n", $process->getOutput());
+        $this->assertSame($owner['pid'], trim((string) file_get_contents($this->lockDir().'/pid')));
+    }
+
+    public function test_estado_reports_a_stale_lock_as_no_deploy_running_and_leaves_it(): void
+    {
+        $this->repos();
+        $dead = $this->deadPid();
+        $this->writeLock($dead);
+
+        $process = $this->dispatch('estado');
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString("deploy running: no (stale lock of pid {$dead})\n", $process->getOutput());
+        $this->assertSame($dead, trim((string) file_get_contents($this->lockDir().'/pid')));
     }
 
     public function test_estado_counts_only_the_errors_at_or_after_the_start_moment(): void
@@ -779,6 +812,8 @@ class DispatcherTest extends TestCase
         $this->assertSame(0, $process->getExitCode(), $process->getOutput().$process->getErrorOutput());
         $this->assertStringContainsString('Pulling latest code', $process->getOutput());
         $this->assertStringContainsString('Deploy finished', $process->getOutput());
+        $this->assertStringContainsString('php stub: artisan up', $process->getOutput());
+        $this->assertStringContainsString('Application is back up', $process->getOutput());
         $this->assertSame($sha, $this->appHead());
         $this->assertDirectoryDoesNotExist("{$this->fx['app']}/storage/app/deploy");
         $this->assertSame(implode("\n", [
@@ -788,6 +823,47 @@ class DispatcherTest extends TestCase
             'artisan storage:link',
             'artisan up',
         ])."\n", $this->stubLog());
+    }
+
+    public function test_the_deploy_script_says_the_site_is_still_down_and_fails_when_artisan_up_fails(): void
+    {
+        $this->repos();
+        $app = $this->fx['app'];
+        $this->copyDeployScript();
+        mkdir("{$app}/vendor");
+        file_put_contents("{$app}/vendor/autoload.php", "<?php\n");
+        // What `artisan down` leaves behind: only `artisan up` may remove it, never a fallback.
+        touch("{$app}/storage/framework/down");
+        $this->push(['README.md' => "manual\n"]);
+
+        $process = $this->runDeployScript(['STUB_PHP_FAIL' => 'artisan up']);
+        $output = $process->getOutput().$process->getErrorOutput();
+
+        $this->assertNotSame(0, $process->getExitCode(), $output);
+        $this->assertStringContainsString('STILL in maintenance mode', $output);
+        $this->assertStringNotContainsString('Application is back up', $output);
+        $this->assertStringContainsString('php stub: artisan up', $output);
+        $this->assertStringEndsWith("artisan up\n", $this->stubLog());
+        $this->assertFileExists("{$app}/storage/framework/down");
+    }
+
+    public function test_the_deploy_script_says_the_site_is_still_down_when_a_failed_deploy_cannot_bring_it_up(): void
+    {
+        $this->repos();
+        $app = $this->fx['app'];
+        $this->copyDeployScript();
+        mkdir("{$app}/vendor");
+        file_put_contents("{$app}/vendor/autoload.php", "<?php\n");
+
+        $process = $this->runDeployScript([
+            'COMPOSER_BIN' => $this->fx['failingComposer'],
+            'STUB_PHP_FAIL' => 'artisan up',
+        ]);
+        $output = $process->getOutput().$process->getErrorOutput();
+
+        $this->assertNotSame(0, $process->getExitCode(), $output);
+        $this->assertStringContainsString('STILL in maintenance mode', $output);
+        $this->assertStringNotContainsString('Application is back up', $output);
     }
 
     public function test_the_deploy_script_refuses_an_unknown_mode_before_touching_anything(): void
@@ -1042,11 +1118,16 @@ class DispatcherTest extends TestCase
         touch("{$root}/gitconfig");
         mkdir("{$root}/app/storage", 0777, true);
 
-        // `$PHP artisan …` and `$COMPOSER_BIN install …`: logs its arguments.
+        // `$PHP artisan …` and `$COMPOSER_BIN install …`: logs its arguments, and fails when
+        // they are exactly STUB_PHP_FAIL.
         file_put_contents("{$root}/php-stub", <<<'BASH'
             #!/usr/bin/env bash
             printf '%s\n' "$*" >> "$STUB_LOG"
             printf 'php stub: %s\n' "$*"
+            if [ -n "${STUB_PHP_FAIL:-}" ] && [ "$*" = "$STUB_PHP_FAIL" ]; then
+                exit 1
+            fi
+            exit 0
 
             BASH);
         chmod("{$root}/php-stub", 0755);

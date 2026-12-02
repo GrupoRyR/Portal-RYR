@@ -14,9 +14,10 @@
 #   desplegar <sha>        fast-forwards to <sha>, which must already be on origin/main, with
 #                          deploy/deploy.sh (DEPLOY_REF=<sha>); then prints the recorded
 #                          previous release, the one `revertir` accepts
-#   estado [desde]         HEAD, maintenance mode, the release files and the log's errors of
-#                          today, or since <desde> (YYYYMMDDHHMMSS, Bogota time): only
-#                          timestamp, level and exception class
+#   estado [desde]         HEAD, maintenance mode, the release files, whether a deploy is
+#                          running ("deploy running: yes (pid N)" or "no", read from the lock
+#                          without touching it) and the log's errors of today, or since <desde>
+#                          (YYYYMMDDHHMMSS, Bogota time): only timestamp, level and exception class
 #   revertir <sha>         back to the previous release <sha>, only when the running one added,
 #                          renamed, changed or deleted no migration, with deploy/deploy.sh in
 #                          DEPLOY_MODE=revert
@@ -106,6 +107,30 @@ changed_migrations() { # <from> <to>
 
 lock_owner() {
     { head -n 1 "$1/pid" 2>/dev/null || true; } | tr -cd '0-9'
+}
+
+# Read only, for estado: whether the lock belongs to a live run, judged like take_lock does.
+# It never takes, moves or clears the lock.
+lock_state() {
+    local owner
+
+    if [ ! -d "$LOCK_DIR" ]; then
+        echo no
+        return 0
+    fi
+
+    owner="$(lock_owner "$LOCK_DIR")"
+    if [ -n "$owner" ]; then
+        if kill -0 "$owner" 2>/dev/null; then
+            echo "yes (pid $owner)"
+        else
+            echo "no (stale lock of pid $owner)"
+        fi
+    elif [ -z "$(find "$LOCK_DIR" -maxdepth 0 -type d -mmin +5 2>/dev/null)" ]; then
+        echo "yes (pid not written yet)"
+    else
+        echo "no (stale lock without pid)"
+    fi
 }
 
 release_lock() {
@@ -356,6 +381,7 @@ estado() {
     deployed="$(release_file deployed)"
     printf 'previous: %s\n' "${previous:-none}"
     printf 'deployed: %s\n' "${deployed:-none}"
+    printf 'deploy running: %s\n' "$(lock_state)"
 
     # The daily channel writes laravel-<date>.log; the single channel, laravel.log.
     since_day="${since:0:4}-${since:4:2}-${since:6:2}"

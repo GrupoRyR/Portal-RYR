@@ -64,9 +64,17 @@ write_release_file() { # <name> <sha>
 
 # Runs from the EXIT trap too, so `up` goes first and nothing here may fail: with the SSH
 # client gone, a log line to the closed output would otherwise end the trap before `up`.
+# A failed `up` is reported, never worked around: storage/framework/down stays until someone
+# runs `php artisan up` by hand.
+UP_FAILED=0
 bring_up() {
-    "$PHP" artisan up >/dev/null 2>&1 || true
-    log "Application is back up" || true
+    if "$PHP" artisan up; then
+        log "Application is back up" || true
+    else
+        UP_FAILED=1
+        log "artisan up FAILED: the site is STILL in maintenance mode; run php artisan up by hand" || true
+        printf 'artisan up failed: the site is STILL in maintenance mode\n' >&2 || true
+    fi
 }
 
 # A revert runs `git reset --hard`, which would silently drop local edits to tracked files
@@ -141,5 +149,11 @@ fi
 
 trap - EXIT
 bring_up
+
+# The code is deployed, but a site left in maintenance mode is not a finished deploy.
+if [ "$UP_FAILED" -ne 0 ]; then
+    log "Deploy finished, but the site is STILL in maintenance mode" || true
+    exit 1
+fi
 
 log "Deploy finished"
