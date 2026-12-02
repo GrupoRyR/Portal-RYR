@@ -945,6 +945,49 @@ Si Composer no está disponible como `composer`, indique el comando así:
 COMPOSER_BIN="php ~/composer.phar" bash deploy/deploy.sh
 ```
 
+### 2.2.1 Despliegue automático con la llave restringida
+
+El coordinador de la oficina despliega el Portal con su propia llave ed25519, llamada `portal-ryr-deploy`, que no tiene frase de paso. En `~/.ssh/authorized_keys` del servidor, la línea de esa llave queda restringida a un solo comando, seguido de la clave pública:
+
+```text
+restrict,command="bash ~/portal-ryr/deploy/despachar.sh" <clave pública> portal-ryr-deploy
+```
+
+La llave no abre una terminal. sshd ignora el comando que pida el cliente y ejecuta `deploy/despachar.sh`, que solo acepta las órdenes de la tabla siguiente. Cualquier otro pedido sale con código 64 sin ejecutar nada.
+
+| Orden | Qué hace |
+|---|---|
+| `ping` | Responde `ok`. Sirve para comprobar la conexión. |
+| `previsualizar <sha>` | Trae `origin/main` y lista las migraciones que el commit `<sha>` agrega frente a HEAD. Un renombre cuenta como migración agregada. No migra ni mueve HEAD. |
+| `desplegar <sha>` | Avanza HEAD a `<sha>` con `deploy/deploy.sh`. El commit debe estar ya en `origin/main` y ser un avance rápido de HEAD. Al terminar imprime la versión anterior registrada, la que acepta `revertir`. |
+| `estado [desde]` | Muestra HEAD, si el sitio está en mantenimiento, las versiones `previous` y `deployed`, si hay un despliegue en curso y los errores del log de hoy. Con `desde` (formato `AAAAMMDDHHMMSS`, hora de Bogotá) cuenta desde ese momento. Solo imprime la fecha, el nivel y la clase de la excepción, nunca el mensaje. |
+| `revertir <sha>` | Vuelve a `<sha>`, solo si es la versión anterior registrada y la versión actual no cambió migraciones. |
+
+**Códigos de salida:**
+
+- `0`: la orden terminó bien.
+- `64`: orden no permitida o commit con formato inválido.
+- `65`: orden rechazada, con el motivo en pantalla (por ejemplo, un commit que no está en `origin/main`, o un `revertir` que no se permite).
+- `70`: después del despliegue, HEAD no quedó en el commit pedido.
+- `75`: reintentar más tarde. Otro despliegue tiene el candado `storage/despachar.lock`, o se perdió la carrera por un candado viejo.
+- Cualquier otro código viene del paso que falló (git, Composer o `deploy/deploy.sh`). `deploy/deploy.sh` sale con `1` si el sitio quedó en mantenimiento.
+
+La salida de `desplegar` y de `revertir` se guarda en `storage/logs/deploy.log`, y se imprime desde ese archivo al terminar. Así un cliente que se desconecta no interrumpe el despliegue.
+
+Las versiones se guardan en `storage/app/deploy` (fuera de git): `previous`, la versión anterior justo antes de mover HEAD, y `deployed`, la versión que terminó de desplegarse.
+
+**`revertir` se niega en tres casos:**
+
+1. La versión que se va a dejar cambió migraciones (agregadas, copiadas, renombradas, cambiadas o borradas). Una migración ya aplicada queda en la base de datos, y el código quedaría más viejo que el esquema. Hay que revertir a mano.
+2. Hay cambios locales en archivos versionados (por ejemplo, un cambio de MultiPHP en `public/.htaccess`). Volver atrás los borraría. El script nombra los archivos; decida a mano si los conserva o los descarta, y vuelva a intentar.
+3. El último despliegue fue un `bash deploy/deploy.sh` a mano. Ese modo no escribe las versiones `previous` y `deployed`, así que `revertir` no tiene con qué comprobar. Se acepta de nuevo después del siguiente `desplegar`.
+
+**Primer despliegue.** El servidor todavía no tiene `deploy/despachar.sh`, así que el primer despliegue que lo trae se hace a mano con `bash deploy/deploy.sh`.
+
+**Revocar la llave.** En cPanel, en **SSH Access**, quite la llave. Si no hay acceso a esa pantalla, borre su línea de `~/.ssh/authorized_keys`. Después borre los dos archivos de la llave (privada y pública) en el equipo del coordinador.
+
+El comando manual `bash deploy/deploy.sh` no cambia: hace `git pull --ff-only` y no escribe las versiones.
+
 ### 2.3 Seguridad: administradores, grupos y cabeceras (una sola vez)
 
 Cambios de las PR #56 y #57 (fusionadas el 2026-10-27). Hágalos en este orden: los pasos 1 a 5 **antes** de `deploy.sh`; los pasos 6 a 12, **después**.
