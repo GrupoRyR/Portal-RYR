@@ -17,7 +17,7 @@ use Tests\TestCase;
 class DispatcherTest extends TestCase
 {
     /**
-     * @var array{root: string, app: string, bash: string, php: string, deploy: string, noop: string, log: string}
+     * @var array{root: string, app: string, bash: string, php: string, deploy: string, noop: string, slow: string, failingComposer: string, log: string}
      */
     private array $fx;
 
@@ -174,6 +174,39 @@ class DispatcherTest extends TestCase
         $this->assertStringNotContainsString('create_users_table.php', $process->getOutput());
         $this->assertSame($before, $this->appHead());
         $this->assertSame('', $this->stubLog());
+        $this->assertDirectoryDoesNotExist($this->lockDir());
+    }
+
+    public function test_previsualizar_lists_a_renamed_migration_as_added(): void
+    {
+        // Rename detection would hide a re-timestamped migration, which migrate runs as a new one.
+        $this->repos();
+        $sha = $this->push(
+            ['database/migrations/2026_12_01_000000_create_users_table.php' => "<?php\n"],
+            'main',
+            ['database/migrations/0001_01_01_000000_create_users_table.php'],
+        );
+
+        $process = $this->dispatch("previsualizar {$sha}");
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString("2026_12_01_000000_create_users_table.php\n", $process->getOutput());
+        $this->assertStringContainsString("migrations: 1\n", $process->getOutput());
+    }
+
+    public function test_previsualizar_refuses_while_a_deploy_holds_the_lock(): void
+    {
+        // Its fetch could break the fetch of a running deploy.
+        $this->repos();
+        $sha = $this->push(['README.md' => "next\n"]);
+        mkdir($this->lockDir());
+
+        $process = $this->dispatch("previsualizar {$sha}");
+
+        $this->assertSame(75, $process->getExitCode());
+        $this->assertStringContainsString('already running', $process->getErrorOutput());
+        $this->assertSame('', $process->getOutput());
+        $this->assertDirectoryExists($this->lockDir());
     }
 
     public function test_previsualizar_reports_zero_migrations(): void
@@ -299,9 +332,47 @@ class DispatcherTest extends TestCase
         $this->assertDirectoryExists($this->lockDir());
     }
 
-    public function test_desplegar_takes_over_a_lock_left_by_a_deploy_that_died_more_than_30_minutes_ago(): void
+    public function test_desplegar_takes_over_a_lock_whose_owner_process_is_gone(): void
     {
         // With a forced-command key nobody can open a shell to remove a stale lock by hand.
+        $this->repos();
+        $sha = $this->push(['README.md' => "next\n"]);
+        $this->writeLock($this->deadPid());
+
+        $process = $this->dispatch("desplegar {$sha}");
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString('stale lock', $process->getErrorOutput());
+        $this->assertSame($sha, $this->appHead());
+        $this->assertDirectoryDoesNotExist($this->lockDir());
+    }
+
+    public function test_desplegar_never_takes_over_the_lock_of_a_live_deploy_however_old(): void
+    {
+        $this->repos();
+        $before = $this->appHead();
+        $sha = $this->push(['README.md' => "next\n"]);
+        $owner = $this->liveProcess();
+
+        try {
+            $this->writeLock($owner['pid']);
+            touch($this->lockDir(), time() - 3 * 60 * 60);
+
+            $process = $this->dispatch("desplegar {$sha}");
+        } finally {
+            $owner['process']->stop(0);
+        }
+
+        $this->assertSame(75, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString('already running', $process->getErrorOutput());
+        $this->assertSame($before, $this->appHead());
+        $this->assertSame('', $this->stubLog());
+        $this->assertSame($owner['pid'], trim((string) file_get_contents($this->lockDir().'/pid')));
+    }
+
+    public function test_desplegar_takes_over_a_lock_without_an_owner_left_more_than_five_minutes_ago(): void
+    {
+        // The owner writes its pid right after mkdir, so only a run killed in between leaves none.
         $this->repos();
         $sha = $this->push(['README.md' => "next\n"]);
         mkdir($this->lockDir());
@@ -313,6 +384,58 @@ class DispatcherTest extends TestCase
         $this->assertStringContainsString('stale lock', $process->getErrorOutput());
         $this->assertSame($sha, $this->appHead());
         $this->assertDirectoryDoesNotExist($this->lockDir());
+    }
+
+    public function test_desplegar_prints_the_recorded_previous_release_on_a_retry(): void
+    {
+        // A deploy that died after HEAD moved: deploy.sh keeps `previous` at the real release before.
+        $this->repos();
+        $first = $this->appHead();
+        $sha = $this->push(['README.md' => "next\n"]);
+        $this->git($this->fx['app'], 'pull', '--quiet', '--ff-only');
+        mkdir("{$this->fx['app']}/storage/app/deploy", 0777, true);
+        file_put_contents("{$this->fx['app']}/storage/app/deploy/previous", "{$first}\n");
+
+        $process = $this->dispatch("desplegar {$sha}");
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString("previous: {$first}\n", $process->getOutput());
+        $this->assertStringContainsString("revertir {$first}", $process->getOutput());
+        $this->assertStringNotContainsString("previous: {$sha}", $process->getOutput());
+        $this->assertSame($first, $this->release('previous'));
+    }
+
+    public function test_desplegar_finishes_the_deploy_when_the_client_disconnects(): void
+    {
+        // The client reads one byte and hangs up while deploy.sh is still running.
+        $this->repos();
+        $sha = $this->push(['README.md' => "next\n"]);
+
+        $process = new Process(
+            [$this->fx['bash'], '-c', 'bash deploy/despachar.sh | head -c 1 > /dev/null'],
+            base_path(),
+            $this->dispatchEnv("desplegar {$sha}", ['DEPLOY_SCRIPT' => $this->fx['slow']]),
+        );
+        $process->setTimeout(60);
+        $process->run();
+
+        $this->assertSame($sha, $this->appHead(), $process->getErrorOutput());
+        $this->assertSame($sha, $this->release('deployed'));
+        $this->assertStringContainsString("deploy {$sha}", $this->stubLog());
+        $this->assertStringContainsString('slow stub output', (string) @file_get_contents($this->deployLog()));
+        $this->assertDirectoryDoesNotExist($this->lockDir());
+    }
+
+    public function test_desplegar_shows_and_keeps_the_deploy_output(): void
+    {
+        $this->repos();
+        $sha = $this->push(['README.md' => "next\n"]);
+
+        $process = $this->dispatch("desplegar {$sha}", ['DEPLOY_SCRIPT' => $this->fx['slow']]);
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString('slow stub output', $process->getOutput());
+        $this->assertStringContainsString('slow stub output', (string) file_get_contents($this->deployLog()));
     }
 
     public function test_desplegar_fails_when_head_does_not_land_on_the_commit(): void
@@ -386,6 +509,20 @@ class DispatcherTest extends TestCase
         $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         $this->assertStringContainsString('maintenance: off', $process->getOutput());
         $this->assertStringContainsString('errors today: 0', $process->getOutput());
+        $this->assertStringContainsString("previous: none\n", $process->getOutput());
+        $this->assertStringContainsString("deployed: none\n", $process->getOutput());
+    }
+
+    public function test_estado_shows_the_previous_and_deployed_release_files(): void
+    {
+        $this->repos();
+        [$previous, $release] = $this->fakeRelease(['README.md' => "next\n"]);
+
+        $process = $this->dispatch('estado');
+
+        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        $this->assertStringContainsString("previous: {$previous}\n", $process->getOutput());
+        $this->assertStringContainsString("deployed: {$release}\n", $process->getOutput());
     }
 
     public function test_estado_counts_only_the_errors_at_or_after_the_start_moment(): void
@@ -492,6 +629,67 @@ class DispatcherTest extends TestCase
         $this->assertSame('', $this->stubLog());
     }
 
+    /**
+     * @param  array<string, string>  $files
+     * @param  list<string>  $delete
+     */
+    #[DataProvider('migrationChanges')]
+    public function test_revertir_refuses_a_release_that_changed_migrations(array $files, array $delete): void
+    {
+        $this->repos();
+        [$previous, $release] = $this->fakeRelease($files, $delete);
+
+        $process = $this->dispatch("revertir {$previous}");
+
+        $this->assertSame(65, $process->getExitCode(), $process->getOutput());
+        $this->assertStringContainsString('migrations in the release: revert by hand', $process->getErrorOutput());
+        $this->assertSame($release, $this->appHead());
+        $this->assertSame('', $this->stubLog());
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, list<string>}>
+     */
+    public static function migrationChanges(): array
+    {
+        $users = 'database/migrations/0001_01_01_000000_create_users_table.php';
+
+        return [
+            'renamed' => [['database/migrations/2026_12_01_000000_create_users_table.php' => "<?php\n"], [$users]],
+            'modified' => [[$users => "<?php // changed\n"], []],
+            'deleted' => [[], [$users]],
+        ];
+    }
+
+    public function test_revertir_refuses_local_edits_to_tracked_files_before_maintenance_mode(): void
+    {
+        // A cPanel MultiPHP change to public/.htaccess must never be dropped by git reset --hard.
+        $this->repos();
+        $app = $this->fx['app'];
+        $this->copyDeployScript();
+        // With vendor/autoload.php, a check after `artisan down` would show up in the stub log.
+        mkdir("{$app}/vendor");
+        file_put_contents("{$app}/vendor/autoload.php", "<?php\n");
+        [$previous, $release] = $this->fakeRelease(['README.md' => "broken\n"]);
+        file_put_contents("{$app}/README.md", "edited on the server\n");
+
+        $process = $this->dispatch("revertir {$previous}", [
+            'DEPLOY_SCRIPT' => 'deploy/deploy.sh',
+            'COMPOSER_BIN' => $this->fx['php'],
+        ]);
+        $output = $process->getOutput().$process->getErrorOutput();
+
+        $this->assertSame(65, $process->getExitCode(), $output);
+        $this->assertStringContainsString('local changes', $output);
+        $this->assertStringContainsString('README.md', $output);
+        $this->assertStringNotContainsString('edited on the server', $output);
+        $this->assertSame($release, $this->appHead());
+        $this->assertSame("edited on the server\n", file_get_contents("{$app}/README.md"));
+        $this->assertSame($release, $this->release('deployed'));
+        $this->assertSame('', $this->stubLog());
+        $this->assertDirectoryDoesNotExist($this->lockDir());
+    }
+
     public function test_revertir_refuses_while_a_deploy_holds_the_lock(): void
     {
         $this->repos();
@@ -541,6 +739,9 @@ class DispatcherTest extends TestCase
         $this->assertFileDoesNotExist("{$app}/storage/app/deploy/deployed.tmp");
         $this->assertStringContainsString('artisan migrate --force', $this->stubLog());
         $this->assertStringContainsString('install --no-dev --optimize-autoloader --no-interaction', $this->stubLog());
+        // deploy.sh's own output reaches the client and stays in storage/logs/deploy.log.
+        $this->assertStringContainsString('Deploy finished', $deploy->getOutput());
+        $this->assertStringContainsString('Deploy finished', (string) file_get_contents($this->deployLog()));
 
         // A retry after a deploy that died halfway keeps the real previous release.
         unlink("{$app}/storage/app/deploy/deployed");
@@ -632,6 +833,34 @@ class DispatcherTest extends TestCase
         $this->assertSame("artisan up\n", $this->stubLog());
     }
 
+    public function test_the_deploy_script_brings_the_site_back_up_when_its_output_is_gone(): void
+    {
+        // The dispatcher ignores SIGPIPE, so a closed client turns every printf into an error.
+        // composer fails a second after the reader has hung up: the EXIT trap must still run `up`.
+        $this->repos();
+        $app = $this->fx['app'];
+        $this->copyDeployScript();
+        mkdir("{$app}/vendor");
+        file_put_contents("{$app}/vendor/autoload.php", "<?php\n");
+
+        $process = new Process(
+            [$this->fx['bash'], '-c', "trap '' PIPE; bash deploy/deploy.sh | head -n 3 > /dev/null"],
+            $app,
+            [
+                ...$this->gitEnv(),
+                'PHP' => $this->fx['php'],
+                'COMPOSER_BIN' => $this->fx['failingComposer'],
+                'STUB_LOG' => $this->fx['log'],
+                'HOME' => "{$this->fx['root']}/home",
+            ],
+        );
+        $process->setTimeout(60);
+        $process->run();
+
+        $this->assertStringContainsString('artisan down --retry=60', $this->stubLog());
+        $this->assertStringEndsWith("artisan up\n", $this->stubLog(), $process->getErrorOutput());
+    }
+
     /**
      * Runs `bash deploy/despachar.sh` the way sshd does, with the order in
      * SSH_ORIGINAL_COMMAND.
@@ -640,7 +869,20 @@ class DispatcherTest extends TestCase
      */
     private function dispatch(string $order, array $env = []): Process
     {
-        $process = new Process([$this->fx['bash'], 'deploy/despachar.sh'], base_path(), [
+        $process = new Process([$this->fx['bash'], 'deploy/despachar.sh'], base_path(), $this->dispatchEnv($order, $env));
+        $process->setTimeout(60);
+        $process->run();
+
+        return $process;
+    }
+
+    /**
+     * @param  array<string, string|false>  $env
+     * @return array<string, string|false>
+     */
+    private function dispatchEnv(string $order, array $env = []): array
+    {
+        return [
             ...$this->gitEnv(),
             'SSH_ORIGINAL_COMMAND' => $order,
             'PORTAL_RYR_APP_DIR' => $this->fx['app'],
@@ -649,11 +891,42 @@ class DispatcherTest extends TestCase
             'STUB_LOG' => $this->fx['log'],
             'HOME' => "{$this->fx['root']}/home",
             ...$env,
-        ]);
-        $process->setTimeout(60);
-        $process->run();
+        ];
+    }
 
-        return $process;
+    /** A lock directory owned by <pid>, the way the dispatcher writes it. */
+    private function writeLock(string $pid): void
+    {
+        mkdir($this->lockDir());
+        file_put_contents($this->lockDir().'/pid', "{$pid}\n");
+    }
+
+    /** The pid (in bash's own numbering) of a bash that already exited. */
+    private function deadPid(): string
+    {
+        $process = new Process([$this->fx['bash'], '-c', 'echo $$']);
+
+        return trim($process->mustRun()->getOutput());
+    }
+
+    /**
+     * A bash that stays alive until stopped, and its pid in bash's own numbering.
+     *
+     * @return array{process: Process, pid: string}
+     */
+    private function liveProcess(): array
+    {
+        $process = new Process([$this->fx['bash'], '-c', 'echo $$; exec sleep 60']);
+        $process->setTimeout(90);
+        $process->start();
+        $process->waitUntil(fn (string $type, string $output) => str_contains($output, "\n"));
+
+        return ['process' => $process, 'pid' => trim($process->getOutput())];
+    }
+
+    private function deployLog(): string
+    {
+        return "{$this->fx['app']}/storage/logs/deploy.log";
     }
 
     /**
@@ -727,14 +1000,19 @@ class DispatcherTest extends TestCase
     }
 
     /**
-     * Commits the given files in the work clone, pushes them to origin and
-     * returns the new sha.
+     * Commits the given files (and deletions) in the work clone, pushes them
+     * to origin and returns the new sha.
      *
      * @param  array<string, string>  $files
+     * @param  list<string>  $delete
      */
-    private function push(array $files, string $branch = 'main'): string
+    private function push(array $files, string $branch = 'main', array $delete = []): string
     {
         $work = "{$this->fx['root']}/work";
+
+        foreach ($delete as $path) {
+            unlink("{$work}/{$path}");
+        }
 
         foreach ($files as $path => $contents) {
             if (! is_dir(dirname("{$work}/{$path}"))) {
@@ -755,7 +1033,7 @@ class DispatcherTest extends TestCase
      * The stubs and a plain app folder: enough for the orders that never touch
      * git. Tests that need repositories call repos() first.
      *
-     * @return array{root: string, app: string, bash: string, php: string, deploy: string, noop: string, log: string}
+     * @return array{root: string, app: string, bash: string, php: string, deploy: string, noop: string, slow: string, failingComposer: string, log: string}
      */
     private function fixture(string $bash): array
     {
@@ -799,6 +1077,23 @@ class DispatcherTest extends TestCase
 
             BASH);
 
+        // The deploy stub after a second and a line of output, like a slow composer.
+        file_put_contents("{$root}/slow-deploy-stub", <<<'BASH'
+            sleep 1
+            printf 'slow stub output\n'
+            . "$(dirname "$0")/deploy-stub"
+
+            BASH);
+
+        // A composer that fails after a second, without output.
+        file_put_contents("{$root}/failing-composer-stub", <<<'BASH'
+            #!/usr/bin/env bash
+            sleep 1
+            exit 1
+
+            BASH);
+        chmod("{$root}/failing-composer-stub", 0755);
+
         return [
             'root' => $root,
             'app' => "{$root}/app",
@@ -806,6 +1101,8 @@ class DispatcherTest extends TestCase
             'php' => "{$root}/php-stub",
             'deploy' => "{$root}/deploy-stub",
             'noop' => "{$root}/noop-deploy-stub",
+            'slow' => "{$root}/slow-deploy-stub",
+            'failingComposer' => "{$root}/failing-composer-stub",
             'log' => "{$root}/stub.log",
         ];
     }
@@ -839,12 +1136,13 @@ class DispatcherTest extends TestCase
      * storage/app/deploy/previous on the commit before. Returns [previous, release].
      *
      * @param  array<string, string>  $files
+     * @param  list<string>  $delete
      * @return array{0: string, 1: string}
      */
-    private function fakeRelease(array $files): array
+    private function fakeRelease(array $files, array $delete = []): array
     {
         $previous = $this->appHead();
-        $release = $this->push($files);
+        $release = $this->push($files, 'main', $delete);
         $this->git($this->fx['app'], 'pull', '--quiet', '--ff-only');
 
         @mkdir("{$this->fx['app']}/storage/app/deploy", 0777, true);

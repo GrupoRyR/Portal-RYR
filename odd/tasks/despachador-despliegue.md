@@ -34,14 +34,21 @@ Fuera de alcance: `pendientes`, `puede-desplegar`, `confirmar`, `estado-cron`, c
 - [x] D1. Pruebas del despachador (RED observado: 68 pruebas, 67 fallan, 1 pasa, la de la corrida manual que fija el comportamiento de hoy). Ruta: directa.
 - [x] D2. `deploy/despachar.sh` y modos de `deploy/deploy.sh` (GREEN: 68 pruebas, 306 aserciones). Ruta: directa.
 - [x] D3. Verificación (`bash -n`, prueba enfocada, suite completa, Pint) y PR a main. Ruta: directa. Commit de código `e4d9d79`.
+- [ ] D4. Hallazgos de la revisión del PR #127 (seis), con prueba cada uno (RED y luego GREEN). Ruta: directa.
+  - R1. La trampa EXIT de `deploy.sh` corre `artisan up` primero y en silencio, y sus líneas de log no pueden fallar. El despachador ignora SIGPIPE y SIGHUP en `desplegar` y `revertir`, y `deploy.sh` escribe solo en `storage/logs/deploy.log`; su salida se imprime desde ese log al terminar.
+  - R2. `desplegar` imprime el archivo `previous` después de `deploy.sh` (no la HEAD de antes); `estado` muestra `previous` y `deployed`.
+  - R3. Migraciones sin detección de renombres: `previsualizar` lista las agregadas con `--no-renames`; `revertir` se niega ante cualquier migración agregada, copiada, renombrada, cambiada o borrada (`--diff-filter=ACDMR`).
+  - R4. El candado guarda el pid del dueño y solo se retoma si ese pid ya no vive (`kill -0`), nunca por edad. Un candado sin pid se retoma después de 5 minutos (el dueño murió entre `mkdir` y escribir el pid). La carrera perdida sale con 75 y un mensaje. No se usa `flock`: Git for Windows no lo trae.
+  - R5. `previsualizar` toma el mismo candado (75 si está tomado).
+  - R6. `deploy.sh` en modo revert se niega con 65 antes del modo mantenimiento si hay cambios locales en archivos versionados, y nombra solo los archivos.
 
 ## Criterios de aceptación
 
 - `ping` imprime `ok`; cualquier otra cosa fuera de la lista, mayúsculas, metacaracteres, tabuladores, saltos de línea o dobles espacios sale con 64 sin ejecutar nada.
-- `previsualizar <sha>` cuenta y lista las migraciones que agrega `<sha>` frente a HEAD, sin migrar ni mover HEAD; sha desconocido: 65.
-- `desplegar <sha>` exige 40 hex, que esté en `origin/main` y sea avance rápido de HEAD (si no, 65); usa `deploy/deploy.sh`; HEAD termina en `<sha>` (si no, 70); candado `storage/despachar.lock` (tomado: 75; uno de más de 30 minutos se retoma).
-- `estado [desde]` imprime HEAD, mantenimiento y los errores del log de hoy (o desde `YYYYMMDDHHMMSS` hora de Bogotá) solo como fecha, nivel y clase de excepción.
-- `revertir <sha>` vuelve solo a la versión anterior registrada y solo si la actual no agregó migraciones (si no, 65 con el motivo).
+- `previsualizar <sha>` cuenta y lista las migraciones que agrega `<sha>` frente a HEAD (un renombre cuenta como agregada), sin migrar ni mover HEAD, bajo el candado; sha desconocido: 65.
+- `desplegar <sha>` exige 40 hex, que esté en `origin/main` y sea avance rápido de HEAD (si no, 65); usa `deploy/deploy.sh`; HEAD termina en `<sha>` (si no, 70); candado `storage/despachar.lock` con pid (tomado por un proceso vivo: 75; dueño muerto: se retoma); termina aunque el cliente cuelgue.
+- `estado [desde]` imprime HEAD, mantenimiento, `previous`, `deployed` y los errores del log de hoy (o desde `YYYYMMDDHHMMSS` hora de Bogotá) solo como fecha, nivel y clase de excepción.
+- `revertir <sha>` vuelve solo a la versión anterior registrada, solo si la actual no tocó migraciones y no hay cambios locales en archivos versionados (si no, 65 con el motivo).
 - `bash deploy/deploy.sh` manual sigue igual.
 
 ## Verificación

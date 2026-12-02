@@ -18,7 +18,9 @@
 #                                               without fetching. Only the dispatcher's
 #                                               `revertir` sets it, after checking that
 #                                               DEPLOY_REF is the previous release and the
-#                                               current one added no migrations.
+#                                               current one changed no migrations. Refused
+#                                               (exit 65) while tracked files have local
+#                                               changes, which the reset would drop.
 #
 # With DEPLOY_REF, the release files in storage/app/deploy (git-ignored) are written
 # atomically for the dispatcher:
@@ -60,10 +62,22 @@ write_release_file() { # <name> <sha>
     mv -f "storage/app/deploy/$1.tmp" "storage/app/deploy/$1"
 }
 
+# Runs from the EXIT trap too, so `up` goes first and nothing here may fail: with the SSH
+# client gone, a log line to the closed output would otherwise end the trap before `up`.
 bring_up() {
-    log "Bringing the application back up"
-    "$PHP" artisan up || true
+    "$PHP" artisan up >/dev/null 2>&1 || true
+    log "Application is back up" || true
 }
+
+# A revert runs `git reset --hard`, which would silently drop local edits to tracked files
+# (for example a cPanel MultiPHP change to public/.htaccess). Checked before maintenance mode,
+# so a refusal changes nothing; only the file names are printed.
+if [ "$MODE" = revert ] && ! git diff --quiet HEAD --; then
+    printf 'local changes to tracked files, which a revert would drop; nothing was changed:\n' >&2
+    git diff --name-only HEAD -- >&2
+    printf 'keep or undo them by hand, then revert again\n' >&2
+    exit 65
+fi
 
 if [ -f vendor/autoload.php ]; then
     log "Entering maintenance mode"
