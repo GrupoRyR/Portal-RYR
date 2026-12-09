@@ -60,11 +60,8 @@ jobs:
       - name: Pint
         run: vendor/bin/pint --test
 
-      # The tests of the group `mysql` need the real engine: job 2 runs them.
-      - name: Tests
-        run: vendor/bin/phpunit --exclude-group mysql
-
-      # Front end: Node is needed for the build (decided by package-lock.json: without it `npm ci` and
+      # Front end before the PHP tests (template order): views with @vite need public/build/manifest.json.
+      # Node is needed for the build (decided by package-lock.json: without it `npm ci` and
       # `cache: npm` fail) and for JS tests that do not need a build.
       - uses: actions/setup-node@v4
         if: ${{ hashFiles('package-lock.json') != '' || hashFiles('tests/**/*.test.js', 'tests/**/*.test.mjs') != '' }}
@@ -78,6 +75,17 @@ jobs:
           npm ci
           npm run build --if-present
 
+      # public/build is committed (the cPanel server has no Node): a stale build fails here.
+      - name: Committed public/build is up to date
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: |
+          git diff --exit-code --stat -- public/build
+          test -z "$(git ls-files --others --exclude-standard -- public/build)"
+
+      # The tests of the group `mysql` need the real engine: job 2 runs them.
+      - name: Tests
+        run: vendor/bin/phpunit --exclude-group mysql
+
       # JS tests: `npm test` when package.json defines a test script, else Node's runner over the
       # tests/**/*.test.js and tests/**/*.test.mjs files (the Portal has tests/js/*.test.mjs).
       - name: JS tests
@@ -90,13 +98,6 @@ jobs:
           else
             echo "No JS tests."
           fi
-
-      # public/build is committed (the cPanel server has no Node): a stale build fails here.
-      - name: Committed public/build is up to date
-        if: ${{ hashFiles('package-lock.json') != '' }}
-        run: |
-          git diff --exit-code --stat -- public/build
-          test -z "$(git ls-files --others --exclude-standard -- public/build)"
 
   # Job 2: migrations and views on the real engine (MariaDB 10.11, as in production) and the tests of the group `mysql`.
   mysql:
