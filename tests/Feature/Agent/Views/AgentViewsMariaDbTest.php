@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Feature\Agent\Views\Concerns\BuildsAgentWorld;
 use Tests\TestCase;
 
@@ -28,7 +29,11 @@ use Tests\TestCase;
  *
  * It creates the portal schema with the migrations (which create the views),
  * seeds a few rows relative to the real clock and wipes the database after.
+ *
+ * Group `mysql`: the CI job on MariaDB runs it against its own empty database;
+ * the SQLite job excludes the group.
  */
+#[Group('mysql')]
 class AgentViewsMariaDbTest extends TestCase
 {
     use BuildsAgentWorld;

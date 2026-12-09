@@ -1,0 +1,178 @@
+# Minimal CI of the offices hub (plantillas/ci/laravel-ci.yml), adapted to the Portal:
+# production branch main, MariaDB 10.11 as in production, committed public/build.
+# Target: under 10 minutes in total (the two jobs run in parallel).
+#
+# The jobs never copy .env.example: the minimal environment (APP_ENV, APP_URL, a throwaway APP_KEY) is
+# set here, so the tests do not depend on what .env.example holds.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new commit on the same branch or pull request cancels the older, superseded run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Job 1: style, the whole suite on SQLite (as phpunit.xml defines it) and the front-end build.
+  quality:
+    name: Pint, tests (SQLite) and build
+    runs-on: ubuntu-latest
+    # A stuck run fails here instead of at GitHub's 6-hour default.
+    timeout-minutes: 15
+    env:
+      # Minimal test environment. Process variables win over phpunit.xml (its <env> entries are not forced).
+      APP_ENV: testing
+      APP_URL: http://localhost
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: bcmath, ctype, curl, dom, fileinfo, gd, intl, mbstring, openssl, pdo_sqlite, sodium, sqlite3, tokenizer, xml, zip
+          coverage: none
+
+      # setup-php does not cache Composer; the cache key follows composer.lock.
+      - name: Find the Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # No .env file: a throwaway key (32 random bytes, the format of key:generate) is exported to the next steps.
+      - name: Generate a throwaway APP_KEY
+        run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
+      - name: Pint
+        run: vendor/bin/pint --test
+
+      # The tests of the group `mysql` need the real engine: job 2 runs them.
+      - name: Tests
+        run: vendor/bin/phpunit --exclude-group mysql
+
+      # Front end: Node is needed for the build (decided by package-lock.json: without it `npm ci` and
+      # `cache: npm` fail) and for JS tests that do not need a build.
+      - uses: actions/setup-node@v4
+        if: ${{ hashFiles('package-lock.json') != '' || hashFiles('tests/**/*.test.js', 'tests/**/*.test.mjs') != '' }}
+        with:
+          node-version: '22'
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      - name: Build assets
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: |
+          npm ci
+          npm run build --if-present
+
+      # JS tests: `npm test` when package.json defines a test script, else Node's runner over the
+      # tests/**/*.test.js and tests/**/*.test.mjs files (the Portal has tests/js/*.test.mjs).
+      - name: JS tests
+        if: ${{ hashFiles('package.json') != '' || hashFiles('tests/**/*.test.js', 'tests/**/*.test.mjs') != '' }}
+        run: |
+          if [ -f package.json ] && node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+            npm test
+          elif find tests \( -name '*.test.js' -o -name '*.test.mjs' \) -print -quit 2>/dev/null | grep -q .; then
+            find tests \( -name '*.test.js' -o -name '*.test.mjs' \) -print0 | xargs -0 node --test
+          else
+            echo "No JS tests."
+          fi
+
+      # public/build is committed (the cPanel server has no Node): a stale build fails here.
+      - name: Committed public/build is up to date
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: |
+          git diff --exit-code --stat -- public/build
+          test -z "$(git ls-files --others --exclude-standard -- public/build)"
+
+  # Job 2: migrations and views on the real engine (MariaDB 10.11, as in production) and the tests of the group `mysql`.
+  mysql:
+    name: Migrations and tests on MariaDB 10.11
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # MariaDB (the service keeps the name `mysql`; DB_HOST and the port do not change). `mysqladmin ping`
+      # is not a valid health check there: the image ships healthcheck.sh and its own variable names.
+      mysql:
+        image: mariadb:10.11
+        env:
+          # Throwaway server that only lives during the job.
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: app_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      APP_ENV: testing
+      APP_URL: http://localhost
+      # They override the SQLite defaults of phpunit.xml: its <env> entries are not forced.
+      # Laravel's `mariadb` connection (config/database.php), the engine production runs.
+      DB_CONNECTION: mariadb
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: app_test
+      DB_USERNAME: root
+      DB_PASSWORD: root
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: bcmath, ctype, curl, dom, fileinfo, gd, intl, mbstring, openssl, pdo_mysql, pdo_sqlite, sodium, sqlite3, tokenizer, xml, zip
+          coverage: none
+
+      - name: Find the Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # As in job 1: no .env file, a throwaway key per run.
+      - name: Generate a throwaway APP_KEY
+        run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
+      # Every migration (and the views they create) must run on an empty MariaDB database.
+      - name: Migrate
+        run: php artisan migrate --force
+
+      # AgentViewsMariaDbTest migrates and wipes its own database and refuses a non-empty one,
+      # so it gets a second, empty database next to the migrated app_test.
+      - name: Create the empty database of the agent views test
+        run: php -r '(new PDO("mysql:host=127.0.0.1;port=3306", "root", "root"))->exec("CREATE DATABASE agent_test");'
+
+      # --fail-on-empty-test-suite: an empty group is a red job, not a silent green one.
+      # --fail-on-skipped: PHPUnit counts skipped tests as run, so a group test that skips itself
+      # (AGENT_TEST_MARIADB_* missing, or its database not empty) would otherwise be green.
+      - name: Tests of the group mysql
+        env:
+          AGENT_TEST_MARIADB_HOST: 127.0.0.1
+          AGENT_TEST_MARIADB_PORT: 3306
+          AGENT_TEST_MARIADB_DATABASE: agent_test
+          AGENT_TEST_MARIADB_USER: root
+          AGENT_TEST_MARIADB_PASSWORD: root
+        run: vendor/bin/phpunit --group mysql --fail-on-empty-test-suite --fail-on-skipped
