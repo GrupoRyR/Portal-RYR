@@ -417,7 +417,7 @@ class HomeAppsViewMarkupTest extends TestCase
 
     /**
      * The body of «Mis aplicaciones» with a fixed CSRF token, whitespace
-     * collapsed and none kept next to a tag.
+     * collapsed and none kept next to a tag, and no closing </source>.
      */
     private function cardBody(TestResponse $response): string
     {
@@ -427,6 +427,9 @@ class HomeAppsViewMarkupTest extends TestCase
 
         $html = (string) $xpath->document->saveHTML($nodes->item(0));
         $html = (string) preg_replace('/name="_token" value="[^"]*"/', 'name="_token" value="token"', $html);
+        // <source> is a void element: libxml2 before 2.14 closes it with
+        // </source> when serializing, newer versions do not.
+        $html = str_replace('</source>', '', $html);
 
         return trim((string) preg_replace(['/\s+/', '/>\s+/', '/\s+</'], [' ', '>', '<'], $html));
     }

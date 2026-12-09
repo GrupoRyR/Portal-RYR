@@ -8,7 +8,9 @@ use Tests\TestCase;
 /**
  * The header scripts (resources/js/theme.js and resources/js/header.js):
  * their own tests in tests/js run under Node's built-in runner, so they
- * need no package. Skipped where Node is not installed.
+ * need no package. The reporter is set because Node 22 prints TAP, not the
+ * spec summary, when the output is not a terminal. Skipped where Node is not
+ * installed.
  */
 class ThemeScriptTest extends TestCase
 {
@@ -18,7 +20,7 @@ class ThemeScriptTest extends TestCase
             $this->markTestSkipped('Node is not installed.');
         }
 
-        $result = Process::path(base_path())->run(['node', '--test', 'tests/js/*.test.mjs']);
+        $result = Process::path(base_path())->run(['node', '--test', '--test-reporter=spec', 'tests/js/*.test.mjs']);
 
         $this->assertTrue($result->successful(), $result->output().$result->errorOutput());
         $this->assertMatchesRegularExpression('/^ℹ pass [1-9]\d*$/mu', $result->output());
