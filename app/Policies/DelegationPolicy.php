@@ -37,9 +37,9 @@ class DelegationPolicy
     }
 
     /**
-     * For this principal: the account itself, one of the person's other
-     * accounts («crear también para mis otras cuentas», §2.6), or an
-     * administrator for anyone.
+     * For this principal: the account itself, or an administrator for
+     * anyone. Never through linked accounts: the person never authorizes
+     * (Tests\Unit\Auth\PersonNeverAuthorizesTest).
      */
     public function create(User $user, Account $principal): bool
     {
@@ -49,9 +49,7 @@ class DelegationPolicy
             return false;
         }
 
-        return $mine->equals($principal)
-            || DelegationAccounts::isAdmin($user)
-            || DelegationAccounts::isLinkedTo($user, $principal);
+        return $mine->equals($principal) || DelegationAccounts::isAdmin($user);
     }
 
     /**

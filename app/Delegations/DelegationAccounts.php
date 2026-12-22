@@ -2,9 +2,7 @@
 
 namespace App\Delegations;
 
-use App\Auth\LinkedAccounts;
 use App\Models\User;
-use Illuminate\Support\Collection;
 
 /**
  * The delegation account of a portal account (docs/contrato-suplencias.md
@@ -34,25 +32,5 @@ final class DelegationAccounts
     public static function isAdmin(User $user): bool
     {
         return self::of($user) !== null && $user->hasAnyRole(self::ADMIN_ROLES);
-    }
-
-    /**
-     * The person's other accounts with a Microsoft identity, for «crear
-     * también para mis otras cuentas» (§2.6). The person groups them; only
-     * an account the person linked with two Microsoft sign-ins is offered.
-     *
-     * @return Collection<int, User>
-     */
-    public static function linkedOf(User $user): Collection
-    {
-        return app(LinkedAccounts::class)->accountsOf($user)
-            ->reject(fn (User $account) => $account->is($user) || self::of($account) === null)
-            ->values()
-            ->toBase();
-    }
-
-    public static function isLinkedTo(User $user, Account $account): bool
-    {
-        return self::linkedOf($user)->contains(fn (User $linked) => self::of($linked)?->equals($account) === true);
     }
 }

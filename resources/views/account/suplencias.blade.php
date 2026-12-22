@@ -111,19 +111,6 @@
                             <p id="ends_at-error" class="g-page__error">{{ $message }}</p>
                         @enderror
 
-                        @if ($linked->isNotEmpty())
-                            <fieldset class="flex flex-col gap-3">
-                                <legend class="g-page__strong pb-2">Crear también para mis otras cuentas</legend>
-                                <p class="g-page__fine">Se crea una suplencia por cuenta, con la misma suplente y las mismas fechas.</p>
-                                @foreach ($linked as $account)
-                                    <label class="g-page__check">
-                                        <input type="checkbox" name="also_for[]" value="{{ $account->id }}" @checked(in_array((string) $account->id, array_map('strval', (array) old('also_for', [])), true))>
-                                        <span>{{ Company::displayName($account->company) }} · {{ $account->email }}</span>
-                                    </label>
-                                @endforeach
-                            </fieldset>
-                        @endif
-
                         <button type="submit" class="g-btn g-btn--primary self-start px-6">Crear suplencia</button>
                     </form>
                 @endif

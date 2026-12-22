@@ -17,8 +17,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -53,7 +51,6 @@ class DelegationController extends Controller
             'people' => DelegationPeople::resolve($asPrincipal->concat($asSubstitute)->flatMap(fn (Delegation $row) => [$row->principal(), $row->substitute()])),
             'query' => $search->query(),
             'results' => DelegationPeople::search($search->query()),
-            'linked' => DelegationAccounts::linkedOf($user),
             'now' => CarbonImmutable::now(),
         ]);
     }
@@ -61,16 +58,6 @@ class DelegationController extends Controller
     public function store(Request $request, DelegationActions $actions): RedirectResponse
     {
         $user = $this->user($request);
-        $linked = DelegationAccounts::linkedOf($user);
-
-        $alsoForErrors = Validator::make($request->only('also_for'), [
-            'also_for' => ['nullable', 'array'],
-            'also_for.*' => [Rule::in($linked->pluck('id')->all())],
-        ], [
-            'also_for.array' => 'Elige tus otras cuentas de la lista.',
-            'also_for.*.in' => 'Esa cuenta no es una de tus cuentas vinculadas.',
-        ])->errors()->messages();
-
         $substitute = $request->input('substitute');
         $entry = DelegationPeople::entry($substitute);
         [$startsAt, $endsAt] = $this->interval($request, array_filter([
@@ -79,15 +66,9 @@ class DelegationController extends Controller
                 $entry === null => 'Esa persona ya no está en el directorio. Búscala de nuevo.',
                 default => null,
             },
-            ...array_map(fn (array $messages) => $messages[0], $alsoForErrors),
         ]));
 
-        $alsoFor = $linked->whereIn('id', array_map('intval', (array) $request->input('also_for', [])))
-            ->map(fn (User $account) => DelegationAccounts::of($account))
-            ->values()
-            ->all();
-
-        $actions->create($user, DelegationAccounts::of($user), DelegationPeople::accountOf($entry), $startsAt, $endsAt, $alsoFor);
+        $actions->create($user, DelegationAccounts::of($user), DelegationPeople::accountOf($entry), $startsAt, $endsAt);
 
         return redirect()->route('delegations.index')->with('status', "Listo: {$entry->display_name} es tu suplente del ".DelegationTime::short($startsAt).' al '.DelegationTime::short($endsAt).'.');
     }

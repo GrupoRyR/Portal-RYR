@@ -21,7 +21,7 @@ class DelegationNotice extends Notification
     /** To the substitute: someone named them. */
     public const CREATED = 'created';
 
-    /** To the principal: an administrator (or another account of theirs) named a substitute. */
+    /** To the principal: an administrator named a substitute. */
     public const CREATED_FOR_YOU = 'created_for_you';
 
     /** To the substitute: the delegation was revoked. */

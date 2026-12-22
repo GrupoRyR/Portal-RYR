@@ -95,12 +95,9 @@ class DelegationActionsTest extends TestCase
         return CarbonImmutable::parse($time, 'America/Bogota');
     }
 
-    /**
-     * @param  list<Account>  $alsoFor
-     */
-    private function create(User $actor, ?Account $principal = null, ?Account $substitute = null, string $from = '2026-12-20 00:00', string $until = '2027-01-05 00:00', array $alsoFor = []): Delegation
+    private function create(User $actor, ?Account $principal = null, ?Account $substitute = null, string $from = '2026-12-20 00:00', string $until = '2027-01-05 00:00'): Delegation
     {
-        return $this->actions->create($actor, $principal ?? self::account($this->ana), $substitute ?? self::account($this->luis), self::at($from), self::at($until), $alsoFor)[0];
+        return $this->actions->create($actor, $principal ?? self::account($this->ana), $substitute ?? self::account($this->luis), self::at($from), self::at($until));
     }
 
     /**
@@ -264,42 +261,19 @@ class DelegationActionsTest extends TestCase
 
     // --- Several accounts of one person (§2.6) -------------------------------------
 
-    public function test_the_person_creates_it_for_their_other_accounts_too_one_row_per_account(): void
+    public function test_linked_accounts_never_create_for_each_other(): void
     {
         $anaDerivados = $this->person($this->derivados, 'Ana Pérez', 'ana@derivados.com');
         $person = Person::query()->create();
         User::query()->whereKey([$this->ana->id, $anaDerivados->id])->update(['person_id' => $person->id]);
         $this->ana->refresh();
 
-        $rows = $this->actions->create($this->ana, self::account($this->ana), self::account($this->luis), self::at('2026-12-20 00:00'), self::at('2027-01-05 00:00'), [self::account($anaDerivados)]);
+        // The person never authorizes: each account creates its own, one row per account.
+        $this->assertForbidden(fn () => $this->create($this->ana, self::account($anaDerivados)));
 
-        $this->assertCount(2, $rows);
-        $this->assertTrue($rows[1]->principal()->equals(self::account($anaDerivados)));
-        $this->assertTrue($rows[1]->substitute()->equals(self::account($this->luis)));
-        $this->assertTrue($rows[1]->createdBy()->equals(self::account($this->ana)));
-        $this->assertSame(2, Activity::query()->where('log_name', DelegationActions::AUDIT_LOG)->count());
-        // The other account is told: the person did it from another account.
-        $this->assertMailed('ana@derivados.com', DelegationNotice::CREATED_FOR_YOU);
-
-        // Only linked accounts: Luis cannot add Ana's.
-        $this->assertForbidden(fn () => $this->actions->create($this->luis, self::account($this->luis), $this->marta, self::at('2027-02-01 00:00'), self::at('2027-02-05 00:00'), [self::account($anaDerivados)]));
-    }
-
-    public function test_all_rows_or_none_when_one_of_the_accounts_overlaps(): void
-    {
-        $anaDerivados = $this->person($this->derivados, 'Ana Pérez', 'ana@derivados.com');
-        $person = Person::query()->create();
-        User::query()->whereKey([$this->ana->id, $anaDerivados->id])->update(['person_id' => $person->id]);
-        $this->ana->refresh();
-        $this->create($this->admin, self::account($anaDerivados));
-        Notification::fake();
-
-        $errors = $this->refusal(fn () => $this->actions->create($this->ana, self::account($this->ana), self::account($this->luis), self::at('2026-12-21 00:00'), self::at('2026-12-24 00:00'), [self::account($anaDerivados)]));
-
-        $this->assertStringContainsString('para Ana Pérez (SDC)', $errors['starts_at'][0]);
-        $this->assertSame(1, Delegation::query()->count());
-        $this->assertSame(1, DelegationSequence::current());
-        Notification::assertNothingSent();
+        $this->create($this->ana);
+        $this->create($anaDerivados->fresh(), self::account($anaDerivados));
+        $this->assertSame(2, Delegation::query()->count());
     }
 
     // --- Edit (§2.2) -----------------------------------------------------------

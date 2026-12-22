@@ -53,43 +53,28 @@ final class DelegationActions
     ) {}
 
     /**
-     * One delegation from the principal to the substitute, and one more for
-     * each of $alsoFor, the principal's other accounts (§2.6): every row is
-     * account to account. All of them or none.
-     *
-     * @param  list<Account>  $alsoFor
-     * @return list<Delegation>
+     * One delegation, account to account (§2.6: a person absent from two
+     * accounts gets one per account).
      *
      * @throws ValidationException
      */
-    public function create(User $actor, Account $principal, Account $substitute, CarbonImmutable $startsAt, CarbonImmutable $endsAt, array $alsoFor = []): array
+    public function create(User $actor, Account $principal, Account $substitute, CarbonImmutable $startsAt, CarbonImmutable $endsAt): Delegation
     {
-        $principals = collect([$principal, ...$alsoFor])->unique(fn (Account $account) => DelegationPeople::key($account))->values();
+        Gate::forUser($actor)->authorize('create', [Delegation::class, $principal]);
 
-        foreach ($principals as $each) {
-            Gate::forUser($actor)->authorize('create', [Delegation::class, $each]);
-        }
-
-        $errors = self::intervalErrors($startsAt, $endsAt, true);
-
-        foreach ($principals as $each) {
-            $errors += self::accountErrors($each, $substitute, $principals->count() > 1);
-        }
-
-        $errors += self::directoryErrors($substitute);
-        self::refuse($errors);
+        self::refuse(self::intervalErrors($startsAt, $endsAt, true)
+            + self::accountErrors($principal, $substitute)
+            + self::directoryErrors($substitute));
 
         $by = self::accountOf($actor);
 
-        $created = $this->write(fn () => $principals->map(function (Account $each) use ($substitute, $startsAt, $endsAt, $by, $actor) {
-            $delegation = $this->writer->create($each, $substitute, $startsAt, $endsAt, $by);
+        return $this->write(function () use ($actor, $principal, $substitute, $startsAt, $endsAt, $by) {
+            $delegation = $this->writer->create($principal, $substitute, $startsAt, $endsAt, $by);
             $this->audit(self::CREATED, $actor, $delegation);
             $this->notifier->created($delegation, $actor);
 
             return $delegation;
-        })->all());
-
-        return $created;
+        });
     }
 
     /**
@@ -106,7 +91,7 @@ final class DelegationActions
         $startChanged = UtcDateTime::toStorage($startsAt) !== UtcDateTime::toStorage($delegation->starts_at);
 
         self::refuse(self::intervalErrors($startsAt, $endsAt, $startChanged)
-            + self::accountErrors($delegation->principal(), $delegation->substitute(), false)
+            + self::accountErrors($delegation->principal(), $delegation->substitute())
             + self::directoryErrors($delegation->substitute()));
 
         $old = $this->snapshot($delegation);
@@ -227,31 +212,18 @@ final class DelegationActions
     }
 
     /**
-     * Not the same account, nor another account of the same person: the
-     * person groups accounts only to refuse here, never to allow (§2.4).
+     * Not the same account, nor another account of the same person
+     * (SamePerson, which only refuses, §2.4).
      *
      * @return array<string, string>
      */
-    private static function accountErrors(Account $principal, Account $substitute, bool $several): array
+    private static function accountErrors(Account $principal, Account $substitute): array
     {
-        if ($principal->equals($substitute)) {
-            return ['substitute' => $several
-                ? 'La suplente es una de las cuentas titulares: elige a otra persona.'
-                : 'La suplente no puede ser la misma cuenta titular.'];
-        }
-
-        $person = User::query()
-            ->where('tenant_id', $principal->tenantId)
-            ->where('azure_oid', $principal->oid)
-            ->value('person_id');
-
-        $samePerson = $person !== null && User::query()
-            ->where('person_id', $person)
-            ->where('tenant_id', $substitute->tenantId)
-            ->where('azure_oid', $substitute->oid)
-            ->exists();
-
-        return $samePerson ? ['substitute' => 'La suplente es otra cuenta de la misma persona titular: elige a otra persona.'] : [];
+        return match (true) {
+            $principal->equals($substitute) => ['substitute' => 'La suplente no puede ser la misma cuenta titular.'],
+            SamePerson::accounts($principal, $substitute) => ['substitute' => 'La suplente es otra cuenta de la misma persona titular: elige a otra persona.'],
+            default => [],
+        };
     }
 
     /**

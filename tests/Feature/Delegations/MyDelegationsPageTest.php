@@ -8,7 +8,6 @@ use App\Delegations\DelegationActions;
 use App\Models\Company;
 use App\Models\Delegation;
 use App\Models\DirectoryEntry;
-use App\Models\Person;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RoleSeeder;
@@ -80,7 +79,7 @@ class MyDelegationsPageTest extends TestCase
 
     private function delegate(User $by, User $principal, Account $substitute, string $from = '2026-12-20 00:00', string $until = '2027-01-05 00:00'): Delegation
     {
-        return $this->app->make(DelegationActions::class)->create($by, self::account($principal), $substitute, self::at($from), self::at($until))[0];
+        return $this->app->make(DelegationActions::class)->create($by, self::account($principal), $substitute, self::at($from), self::at($until));
     }
 
     // --- Access ------------------------------------------------------------------
@@ -200,36 +199,6 @@ class MyDelegationsPageTest extends TestCase
         $this->actingAs($this->ana)
             ->post(route('delegations.store'), ['substitute' => $id, 'starts_at' => '2026-12-20T08:00', 'ends_at' => '2027-01-05T18:00'])
             ->assertSessionHasErrors(['substitute' => 'Esa persona ya no está en el directorio. Búscala de nuevo.']);
-    }
-
-    public function test_it_offers_and_creates_it_for_my_other_accounts(): void
-    {
-        $anaDerivados = $this->person($this->derivados, 'Ana Pérez', 'ana@derivados.com');
-        $person = Person::query()->create();
-        User::query()->whereKey([$this->ana->id, $anaDerivados->id])->update(['person_id' => $person->id]);
-        $this->ana->refresh();
-
-        $this->actingAs($this->ana)->get(route('delegations.index', ['buscar' => 'luis']))
-            ->assertSee('Crear también para mis otras cuentas')
-            ->assertSee('name="also_for[]" value="'.$anaDerivados->id.'"', false);
-
-        $this->actingAs($this->ana)->post(route('delegations.store'), [
-            'substitute' => $this->luisEntry->id,
-            'starts_at' => '2026-12-20T08:00',
-            'ends_at' => '2027-01-05T18:00',
-            'also_for' => [$anaDerivados->id],
-        ])->assertRedirect(route('delegations.index'));
-
-        $this->assertSame(2, Delegation::query()->count());
-        $this->assertTrue(Delegation::query()->where('principal_oid', $anaDerivados->azure_oid)->exists());
-
-        // An account that is not one of mine is refused.
-        $this->actingAs($this->ana)->post(route('delegations.store'), [
-            'substitute' => $this->marta->id,
-            'starts_at' => '2026-12-20T08:00',
-            'ends_at' => '2027-01-05T18:00',
-            'also_for' => [$this->luis->id],
-        ])->assertSessionHasErrors('also_for.0');
     }
 
     // --- Edit, revoke, resign ------------------------------------------------------------
