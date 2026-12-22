@@ -1,0 +1,342 @@
+# Contrato de integración: suplencias — Portal RYR
+
+> **Versión 0.1.0, borrador (2026-12-22).** Nada de esto está construido todavía en el portal (`origin/main` 7bab6c7).
+> Es el acuerdo entre el portal y las apps que necesitan saber quién suple a quién, para que ambos lados se construyan por separado y encajen.
+
+Este documento es para los equipos de las apps que leen las suplencias y para quien implemente la parte del portal. Nace del pedido de Tesorería (`buzon/portal/20261203-tesoreria-011.md` del centro de oficinas) y del diseño de Arquitectura e integración (`investigaciones/20261214-suplencias-portal.md` del centro).
+
+Lo común con el [contrato de tareas y aprobaciones](contrato-tareas-aprobaciones.md) (v0.2.1) no se repite aquí: se cita por sección. Lo que no se dice en ninguno de los dos sigue las reglas de la API actual ([`docs/api.md`](api.md)).
+
+| Dato | Valor |
+|---|---|
+| **Identificador** | `portal-suplencias` |
+| **Versión** | 0.1.0 |
+| **Estado** | Borrador (`draft`) |
+| **Dueño** | `portal` |
+| **Consumidores** | `tesoreria` (primer consumidor) |
+| **Interfaz** | API HTTP de solo lectura |
+| **Dirección base** | `https://apps.segurexlatam.net/api/v1` |
+| **Formato** | JSON, en UTF-8. Fechas en ISO 8601 con zona horaria, como en el contrato de tareas (encabezado y campo `due_at` de §3.2). |
+
+---
+
+## 1. Propósito y papeles
+
+Una **suplencia** dice que, entre dos fechas, una cuenta (la **suplente**) reemplaza a otra (la **titular**), por ejemplo durante unas vacaciones. Vale para todas las apps, no para una sola: es por persona, no por app (decisión de Jhon, 2026-12-02).
+
+| Quién | Qué hace |
+|---|---|
+| **Portal RYR** | Es la **fuente de verdad**. Guarda las suplencias, las muestra en su pantalla y deja crearlas y revocarlas (sección 2). Las entrega a las apps por la API de esta guía. |
+| **App consumidora** (Tesorería, y las que se sumen) | Lee las suplencias, guarda una copia y decide con ella y con sus propios roles si la suplente puede actuar. |
+
+Reglas de fondo:
+
+1. **Va del portal a la app, y solo para leer.** Es el sentido contrario al contrato de tareas, que va de la app al portal para escribir. Por eso es un contrato aparte, con su propio permiso y su propio ritmo de versiones.
+2. **La API no crea, cambia ni revoca nada.** En 0.1.0 eso se hace solo en una pantalla del portal (sección 2).
+3. **Una suplencia une dos cuentas**, cada una como `{tenant_id, oid}` (sección 4).
+4. **Una suplencia no da permisos.** Cada app comprueba que la cuenta suplente tenga el rol en esa empresa antes de dejarla actuar (sección 8).
+5. **Una suplencia vence sola** al llegar `ends_at`, sin que nadie la toque.
+
+```text
+Persona o administrador ── pantalla del portal ──▶ Portal (crea o revoca)
+
+App ── GET /api/v1/delegations/active ──▶ Portal   (quién suple a quién en un momento)
+App ── GET /api/v1/delegations/changes ─▶ Portal   (cambios para la copia de la app)
+          (token Bearer, permiso delegations:read)
+```
+
+---
+
+## 2. Crear y revocar una suplencia
+
+Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo de lectura para las apps.
+
+**Quién puede crear una suplencia** (decisión de Jhon, 2026-12-22):
+
+- la **cuenta titular**, es decir, la persona que se va a ausentar;
+- un **administrador del portal**.
+
+Nadie más: ni el jefe de la persona ni la suplente.
+
+**Quién puede revocarla** (propuesta, pendiente de confirmar en la sección 13): las mismas dos, la cuenta titular y un administrador del portal. Además, el portal la revoca solo cuando la sincronización del directorio desactiva una de las dos cuentas (sección 7.4).
+
+Lo que el portal rechaza al crear:
+
+- que la suplente sea la misma cuenta que la titular;
+- que la suplente sea otra cuenta de la misma persona. Para esto el portal sí usa `person_id`, solo para rechazar, nunca para autorizar (contrato de tareas §8, punto 2).
+
+Lo que el portal permite:
+
+- **titular y suplente en empresas (inquilinos) distintos**, como pide Tesorería;
+- **dos o más suplentes a la vez** para la misma titular.
+
+Si una persona tiene cuenta en Segurex y en Derivados y se ausenta de las dos, son **dos suplencias**, una por cuenta. La pantalla puede ofrecer «crear también para mis otras cuentas», pero cada fila sigue siendo de cuenta a cuenta.
+
+---
+
+## 3. Registro de la app en el portal
+
+Cada app lee con el token de su propia integración, creada en **Administración › Integraciones** como dice [`docs/api.md`](api.md), sección 1, y el contrato de tareas §2.2:
+
+| Dato | Qué es |
+|---|---|
+| **Nombre del sistema** | Por ejemplo «Tesorería». Es el nombre que aparece en Auditoría. |
+| **Permiso `delegations:read`** | Nuevo. Permite leer las suplencias (secciones 6 y 7). Es independiente de `work:write`: una integración puede tener uno sin el otro. |
+| **IP permitidas** | Las del servidor de la app. Se recomienda no dejar la lista vacía. |
+
+El token se envía como en el resto de la API:
+
+```http
+Authorization: Bearer <token>
+```
+
+El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). Cómo se emite `delegations:read` para cada app sigue abierto (sección 13).
+
+---
+
+## 4. Identidad
+
+Las reglas de identidad son las del contrato de tareas: §1, regla de fondo 3 (una persona se identifica por `{tenant_id, oid}` de su cuenta de Microsoft, nunca por el correo) y §8, puntos 1 y 2 (solo `{tenant_id, oid}`; `person_id` nunca autoriza nada).
+
+Aplicadas a las suplencias:
+
+- **Cada suplencia une una cuenta titular con una cuenta suplente**, las dos como `{tenant_id, oid}`. No se ata a `person_id` ni a la persona vinculada.
+- «Por persona, no por app» quiere decir que una suplencia vale para todas las apps, no que se ate a `person_id`.
+- Los GUID siguen las mismas reglas que `assignee` en el contrato de tareas §3.2.
+
+---
+
+## 5. El recurso
+
+### 5.1 Ejemplo
+
+```json
+{
+  "id": "dlg_01JF8K2Q3W",
+  "principal":  { "tenant_id": "6f1c2a9e-0000-4000-8000-000000000001", "oid": "0b7d5e3a-0000-4000-8000-000000000002" },
+  "substitute": { "tenant_id": "6f1c2a9e-0000-4000-8000-000000000001", "oid": "5c2e8d14-0000-4000-8000-000000000003" },
+  "starts_at": "2026-12-20T00:00:00-05:00",
+  "ends_at":   "2027-01-05T00:00:00-05:00",
+  "status": "active",
+  "created_by": { "tenant_id": "6f1c2a9e-0000-4000-8000-000000000001", "oid": "0b7d5e3a-0000-4000-8000-000000000002" },
+  "created_at": "2026-12-14T10:12:00-05:00",
+  "revoked_by": null,
+  "revoked_at": null,
+  "seq": 1042
+}
+```
+
+Los GUID de los ejemplos son inventados. La documentación y las pruebas usan solo valores inventados como estos.
+
+### 5.2 Campos
+
+| Campo | Descripción |
+|---|---|
+| `id` | Identificador de la suplencia en el portal. Es fijo. La app lo guarda en su auditoría (sección 8). |
+| `principal` | Cuenta titular, `{tenant_id, oid}`: la que se ausenta. |
+| `substitute` | Cuenta suplente, `{tenant_id, oid}`: la que la reemplaza. Puede ser de otro inquilino. |
+| `starts_at` | Desde cuándo vale. ISO 8601 con zona. |
+| `ends_at` | Hasta cuándo vale, sin incluir ese instante (5.3). ISO 8601 con zona. |
+| `status` | `active` o `revoked`. |
+| `created_by` | Cuenta que la creó, `{tenant_id, oid}`: la titular o un administrador (sección 2). |
+| `created_at` | Cuándo se creó. ISO 8601 con zona. |
+| `revoked_by` | Cuenta que la revocó, `{tenant_id, oid}`, o `null`. |
+| `revoked_at` | Cuándo se revocó, o `null`. |
+| `seq` | Número que el portal sube en cada alta, edición o revocación. Es el cursor de la sección 7. |
+
+**No hay campo de motivo.** Así «incapacidad» o «licencia» no viajan a ninguna app.
+
+### 5.3 Intervalo, estado y vencimiento
+
+- **Intervalo semiabierto** `[starts_at, ends_at)`: la suplencia vale desde `starts_at` y deja de valer justo en `ends_at`. Así no hay huecos ni dobles a medianoche.
+- Una suplencia está **vigente** en un instante `t` si `status` es `active` y `starts_at ≤ t < ends_at`.
+- **«Vencida» no es un estado.** La app compara `ends_at` con la hora actual. Por eso la suplencia vence sola.
+- **Fechas:** el portal guarda en UTC y responde con la hora de Bogotá y su zona (`-05:00`), como en el contrato de tareas. Las apps comparan **instantes**, nunca textos.
+- **Cadenas:** una suplencia **no se hereda**. Si C suple a B y B suple a A, C no recibe lo de A. Ninguna app debe deducir otra cosa.
+
+---
+
+## 6. Vigentes en un momento: `GET /api/v1/delegations/active`
+
+Permiso `delegations:read`.
+
+```bash
+curl -s "https://apps.segurexlatam.net/api/v1/delegations/active?tenant_id=6f1c2a9e-0000-4000-8000-000000000001&oid=5c2e8d14-0000-4000-8000-000000000003&as=substitute&at=2026-12-22T09:30:00-05:00" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+| Parámetro | Descripción |
+|---|---|
+| `tenant_id`, `oid` | La cuenta que se consulta. |
+| `as` | `principal`: quién suple a esta cuenta en ese momento. `substitute`: a quién suple esta cuenta en ese momento. |
+| `at` | Opcional. El instante de la consulta, ISO 8601 **con zona**. Por defecto, ahora. Sin zona responde `422`, como `due_at` en el contrato de tareas §3.2. |
+
+Responde las suplencias (recurso de la sección 5) vigentes en `at` (5.3) para esa cuenta en ese papel. La forma exacta de la respuesta sigue abierta (sección 13).
+
+Usos:
+
+- `as=principal`: Tesorería manda la tarea «Pagar solicitud N» a las pagadoras y también a sus suplentes vigentes, un elemento por persona con `PUT /api/v1/work-items/{external_id}` (contrato de tareas §3.2).
+- `as=substitute`: la app lo consulta **en el momento** de una acción con dinero o aprobación, para autorizarla (sección 8).
+
+---
+
+## 7. Cambios para la copia de cada app: `GET /api/v1/delegations/changes`
+
+Permiso `delegations:read`.
+
+```bash
+curl -s "https://apps.segurexlatam.net/api/v1/delegations/changes?after=1041&limit=500" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "items": [
+    {
+      "id": "dlg_01JF8K2Q3W",
+      "principal":  { "tenant_id": "6f1c2a9e-0000-4000-8000-000000000001", "oid": "0b7d5e3a-0000-4000-8000-000000000002" },
+      "substitute": { "tenant_id": "6f1c2a9e-0000-4000-8000-000000000001", "oid": "5c2e8d14-0000-4000-8000-000000000003" },
+      "starts_at": "2026-12-20T00:00:00-05:00",
+      "ends_at":   "2027-01-05T00:00:00-05:00",
+      "status": "active",
+      "created_by": { "tenant_id": "6f1c2a9e-0000-4000-8000-000000000001", "oid": "0b7d5e3a-0000-4000-8000-000000000002" },
+      "created_at": "2026-12-14T10:12:00-05:00",
+      "revoked_by": null,
+      "revoked_at": null,
+      "seq": 1042
+    }
+  ],
+  "next_cursor": 1042,
+  "has_more": false
+}
+```
+
+### 7.1 Por qué un cursor y no una fecha
+
+Con una fecha se pierden o se repiten cambios hechos en el mismo segundo, y se depende del reloj de dos servidores. El cursor es `seq` (5.2).
+
+### 7.2 Cómo se usa
+
+1. **Primera carga:** `after=0`.
+2. El portal devuelve en `items` las suplencias cuyo `seq` es mayor que `after`, en orden de `seq`, cada una en su estado actual.
+3. La app reemplaza en su copia cada fila por su `id` y guarda `next_cursor`.
+4. Si `has_more` es `true`, pide de nuevo con `after=<next_cursor>` hasta que sea `false`.
+5. En la siguiente pasada de su cron, pide desde el último `next_cursor` guardado.
+
+`limit` es la cantidad de filas por página; el ejemplo usa 500. Su máximo y su valor por defecto siguen abiertos (sección 13).
+
+### 7.3 Ediciones y revocaciones
+
+- **Nunca se borra una fila.** Revocar deja `status: revoked`, llena `revoked_by` y `revoked_at`, sube el `seq` y la fila sale en el feed.
+- **Una edición** (por ejemplo, acortar `ends_at`) también sube el `seq` y sale en el feed.
+- Como cada fila tiene un solo `seq`, el feed trae el último estado de cada fila, no cada paso intermedio.
+
+### 7.4 Cuentas dadas de baja
+
+Cuando la sincronización del directorio desactiva una cuenta, el portal revoca las suplencias activas donde está, como titular o como suplente. Esas revocaciones salen en el feed.
+
+### 7.5 Cursor vencido: `410`
+
+En 0.1.0 el portal no purga filas. Si algún día lo hace, un cursor anterior a la purga responde `410` con el código `cursor_expired`. La app borra su copia y recarga desde `after=0`.
+
+---
+
+## 8. Reglas para las apps
+
+1. **La suplencia no da permisos.** Antes de dejar actuar a la suplente, la app comprueba que esa cuenta tenga el rol en esa empresa. Ejemplo: una pagadora de Derivados que suple a una de Segurex solo paga en Segurex si Tesorería le dio ese rol.
+2. **Nadie aprueba ni paga lo propio**, tampoco como suplente. La suplente no aprueba ni paga una solicitud que ella creó. Es una regla de cada app: el portal no lo sabe.
+3. **Sin cadenas** (5.3): la app solo usa suplencias directas.
+4. **Dos o más suplentes a la vez:** la app manda la tarea a todas y la primera que actúa la cierra.
+5. **Copia fresca:** el cron de cada app lee `changes` **cada 5 minutos o menos**.
+6. **Consulta en vivo para dinero y aprobaciones:** para pagar, aprobar u otra acción con dinero o aprobación, la app consulta `active?as=substitute` **en el momento** de la acción. Solo si el portal no responde usa su copia, y lo deja en la auditoría: «verificado con la copia de las 10:05».
+7. **Auditoría:** la app guarda «por X en reemplazo de Y» con el `id` de la suplencia, para rastrearla en el portal.
+8. **Comparar instantes:** la app compara fechas como instantes, con su zona, y respeta el intervalo semiabierto (5.3).
+
+---
+
+## 9. Seguridad y privacidad
+
+Valen las reglas del contrato de tareas §8 que aplican a una lectura: identidad solo por `{tenant_id, oid}` (puntos 1 y 2), secretos en el gestor de secretos (punto 7), todo por HTTPS (punto 8) y lista de IP (punto 9). Además:
+
+1. **El feed dice quién falta y cuándo.** Es un dato personal. Solo lo leen integraciones con `delegations:read`.
+2. **Sin motivo de la ausencia** (5.2).
+3. **Datos mínimos en la app:** cada app puede guardar solo las filas de sus propios usuarios.
+4. **Ejemplos y pruebas** solo con GUID inventados.
+
+---
+
+## 10. Errores y límites
+
+Los errores y límites son los del contrato de tareas §9.1 y §9.2 y de [`docs/api.md`](api.md), secciones 4 y 5. Para estas llamadas:
+
+| Código | Cuándo |
+|---|---|
+| `403` | El token no tiene el permiso `delegations:read`, o la llamada viene de una IP que no está en su lista. |
+| `410` | `cursor_expired`: el cursor es anterior a una purga (7.5). Recargue desde `after=0`. |
+| `422` | Datos inválidos, por ejemplo `at` sin zona horaria. `errors` dice qué parámetro falló. |
+| `429` | Demasiadas llamadas. Espere los segundos de `Retry-After`. |
+| `5xx` | Error del portal. Reintente con espera creciente. Para una acción con dinero o aprobación, aplique la regla 6 de la sección 8. |
+
+Las dos llamadas son de lectura: repetirlas siempre es seguro. El límite de llamadas por token es el general de [`docs/api.md`](api.md), sección 5.
+
+---
+
+## 11. Versiones y compatibilidad
+
+- **Versión semántica:** MAJOR rompe a los consumidores; MINOR agrega (un campo o un endpoint nuevo); PATCH solo cambia el texto.
+- **La app ignora los campos que no conoce**, para que un cambio MINOR no la rompa.
+- **Estados:** `draft` (este), `approved`, `published` (con el código del portal ya en `main`) y `deprecated`.
+- **Consumidores:** `tesoreria` revisa este borrador y confirma con su `consumer_ack`. Otras oficinas que probablemente lo usen (`gestor-contabilidad`, `sgx-gastos`, `compras`) se suman como consumidores cuando lo pidan.
+- **Cambios:** el portal los anuncia a los consumidores con un `contract_notice` del centro de oficinas. Un cambio en este contrato no obliga a reconfirmar el de tareas, ni al revés.
+- La ficha de este contrato va en `contratos/` del centro de oficinas; el texto completo es este archivo.
+
+---
+
+## 12. Lista de chequeo para el equipo de la app
+
+Registro:
+
+- [ ] Hay una integración con `delegations:read` y las IP del servidor.
+- [ ] El token está en el gestor de secretos, no en el código.
+
+Copia:
+
+- [ ] La primera carga usa `after=0`, y las siguientes el último `next_cursor` guardado.
+- [ ] Pide de nuevo mientras `has_more` sea `true`.
+- [ ] Reemplaza cada fila por su `id`; no borra filas revocadas, las marca.
+- [ ] Ante `410`, borra la copia y recarga desde `after=0`.
+- [ ] El cron corre cada 5 minutos o menos.
+
+Uso:
+
+- [ ] Identifica las cuentas por `{tenant_id, oid}`, nunca por correo ni por `person_id`.
+- [ ] Compara instantes con zona y usa el intervalo `[starts_at, ends_at)`.
+- [ ] No hereda suplencias en cadena.
+- [ ] Comprueba el rol de la suplente en esa empresa antes de dejarla actuar.
+- [ ] No deja que nadie apruebe ni pague lo propio, tampoco como suplente.
+- [ ] Para dinero o aprobaciones consulta `active?as=substitute` en el momento; si el portal no responde, usa la copia y lo registra.
+- [ ] Guarda «por X en reemplazo de Y» con el `id` de la suplencia.
+- [ ] Guarda solo las filas de sus propios usuarios, si así lo decide.
+
+---
+
+## 13. Preguntas abiertas
+
+1. **Emisión de los tokens con `delegations:read`.** Abrir este permiso y crear el token de cada app necesita el «sí» de Jhon, app por app. Falta decidir cómo se emite: quién lo crea (¿solo el súper administrador, como `work:write`?), si exige confirmar de nuevo la sesión con Microsoft, y si se puede combinar con `work:write` en la misma integración o va en una aparte.
+2. **Qué administrador.** ¿«Administrador del portal» es el súper administrador (`super_admin`), el administrador (`portal_admin`) o los dos? La cuenta de emergencia no tiene `oid`, así que no podría figurar en `created_by`: se propone que no pueda crear ni revocar.
+3. **Quién revoca.** Se propone que revoquen las mismas dos que crean: la cuenta titular y un administrador. Falta confirmarlo, y decidir si la suplente puede renunciar a una suplencia.
+4. **Ediciones.** Qué se puede editar (¿solo `starts_at` y `ends_at`?, ¿también la suplente?) y quién puede hacerlo. El diseño solo dice que una edición sube el `seq`.
+5. **`revoked_by` en una revocación automática.** Cuando la sincronización del directorio revoca (7.4), no hay una cuenta que revoque. ¿`revoked_by` va en `null`, o lleva otro valor?
+6. **Forma exacta de las respuestas.** Falta fijar: el envoltorio de la respuesta de `active` (¿`items`, como `changes`?), dónde va el código `cursor_expired` en el cuerpo del `410`, el máximo y el valor por defecto de `limit`, y el valor de `next_cursor` cuando no hay cambios.
+7. **Validaciones de la pantalla.** Además de lo de la sección 2: ¿una suplencia puede empezar en el pasado?, ¿hay una duración máxima?, ¿la cuenta suplente debe haber entrado alguna vez al portal o basta con que esté en el directorio sincronizado?
+8. **Avisos.** ¿El portal avisa a la suplente (o a la titular, si la creó un administrador) cuando se crea o se revoca una suplencia?
+
+---
+
+## 14. Registro de cambios
+
+| Versión | Fecha | Cambio |
+|---|---|---|
+| 0.1.0 | 2026-12-22 | Primer borrador, con el diseño de Arquitectura e integración (2026-12-14) y la decisión de Jhon: crean una suplencia la cuenta titular y un administrador del portal, nadie más. Lectura por `delegations:read`, vigentes con `active` y copia con el cursor `seq` de `changes`. |
+
+Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
