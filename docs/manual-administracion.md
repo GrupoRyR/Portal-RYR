@@ -582,6 +582,8 @@ Todas las noches a las 03:30 (hora de Bogotá), con `php artisan portal:sync-dir
 
 Cada persona ve solo el directorio de su propia empresa, la de la cuenta con la que entró: con una cuenta vinculada de otra empresa, ve el de esa otra. Las personas de la empresa se reparten como al iniciar sesión (la empresa dueña del dominio del correo, o la principal del inquilino). La cuenta de emergencia, las cuentas de invitado y las cuentas sin empresa no ven ningún directorio.
 
+**Excepción: el buscador de la suplente.** En «Mis suplencias» y en Administración › Suplencias (§17.2, §17.5) el buscador mira el directorio de **todas las empresas activas**, porque la suplente puede ser de otra empresa (`docs/contrato-suplencias.md` §2.4). Para no abrir más de lo necesario pide al menos 3 letras, muestra hasta 10 personas y solo nombre, cargo, área, empresa y correo. La cuenta de emergencia, las cuentas de invitado y las cuentas sin identidad de Microsoft no lo usan (§17.1).
+
 El buscador del inicio guarda el directorio en el equipo hasta 24 horas, junto con la copia del inicio para usarlo sin conexión, igual que la libreta de direcciones de Outlook. En un equipo compartido, cierre la sesión al terminar (sección 6.5).
 
 ### 9.5 Cumpleaños
@@ -1106,7 +1108,7 @@ Una **suplencia** dice que, entre dos fechas, una cuenta (la **suplente**) reemp
 ### 17.2 «Mis suplencias» (cada persona)
 
 1. En el inicio, toque su avatar y elija **Mis suplencias** (`/suplencias`).
-2. En **Nueva suplencia**, busque a la suplente por nombre, cargo, área o correo (al menos 3 letras) y pulse **Buscar**. La búsqueda mira el directorio de **todas las empresas activas** del portal: la suplente puede ser de otra empresa. Aparece aunque nunca haya entrado al portal; muestra solo nombre, cargo, empresa y correo, hasta 10 personas.
+2. En **Nueva suplencia**, busque a la suplente por nombre, cargo, área o correo (al menos 3 letras) y pulse **Buscar**. La búsqueda mira el directorio de **todas las empresas activas** del portal: la suplente puede ser de otra empresa. Aparece aunque nunca haya entrado al portal; muestra solo nombre, cargo, área, empresa y correo, hasta 10 personas (§9.4).
 3. Elija a la persona, escriba **Desde** y **Hasta (sin incluir)** en hora de Bogotá y pulse **Crear suplencia**.
 4. Si se ausenta de varias cuentas (por ejemplo, Segurex y Derivados), son **varias suplencias, una por cuenta**: cambie de empresa en el encabezado (§8.3) y créela también desde la otra cuenta. Vincular cuentas no deja crear una suplencia para la otra.
 

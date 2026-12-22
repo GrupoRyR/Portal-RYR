@@ -59,6 +59,8 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
     - Evidencia: RED 0/2 en `MyDelegationsPageTest` (la invitada recibía `200`; la ruta no tenía `throttle`); GREEN 2/2; `--filter=Delegation` 149 pasan y 4 omitidas (MariaDB). Commit `d7e6db9`.
   - [x] S6b. **H1 (decisión de Jhon, «Sí, bloquéalo»): vencida no se edita y el fin nunca queda en el pasado.** Ruta: delegada (escritor). `DelegationPolicy::update` rechaza una suplencia cuyo `ends_at` ya llegó (además de la revocada); `DelegationActions::edit` rechaza un `ends_at` nuevo anterior a ahora menos `PAST_TOLERANCE_MINUTES`, cambie o no `starts_at` («El fin no puede estar en el pasado.»); acortar una en curso a un fin futuro sigue valiendo. Las dos pantallas ya escondían «Cambiar fechas» en las vencidas (interpretación 16); una prueba lo fija. Contrato 0.1.3 (§2.1, §2.2, §2.4, §15) y manual §17.3 y §17.4.
     - Evidencia: RED 0/4 (`DelegationActionsTest`: vencida editable y fin pasado aceptado; `MyDelegationsPageTest`: `GET`/`PUT` de una vencida daban `200`/`302` y el fin pasado no daba error); GREEN 4/4; `--filter=Delegation` 153 pasan y 4 omitidas.
+  - [x] S6c. **N1 (baja): el manual decía que el directorio es solo de la propia empresa.** Ruta: en línea. §9.4 del manual suma la excepción del buscador de la suplente (todas las empresas activas, como permite §2.4 y dice la interpretación 10) y §17.2 nombra el área, que el buscador sí muestra (`DirectoryEntry::roleLine()`).
+    - Evidencia: solo documentación; releída contra `DelegationPeople::search()` (`MIN_SEARCH` 3, `MAX_RESULTS` 10, empresas activas) y las dos vistas.
 
 ## Criterios de aceptación (tramo 1)
 
