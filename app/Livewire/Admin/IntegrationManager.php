@@ -46,6 +46,10 @@ use Livewire\Component;
  * when creating, saved before granting it, never taken away while granted,
  * and granting it or changing the company needs a recent Microsoft sign-in.
  *
+ * `delegations:read` (docs/contrato-suplencias.md §3) lets a system read
+ * who stands in for whom: granting it needs a recent Microsoft sign-in too.
+ * It needs nothing else and may share a system with `work:write`.
+ *
  * A `work:write` system also has the signing secret of «Completar»
  * (`ryrsig_…`, contract §6.2): generated or rotated here behind a recent
  * Microsoft sign-in, shown once in the «Secreto de firma» dialog and only
@@ -58,7 +62,7 @@ class IntegrationManager extends Component
     public const LATEST_CHANGES = 5;
 
     /** Emergency accounts have no Microsoft identity to confirm with. */
-    public const EMERGENCY_MESSAGE = 'Crear o rotar tokens o secretos de firma, dar work:write o kpis:write, o cambiar la app de tareas o la empresa de las cifras requiere iniciar sesión con Microsoft.';
+    public const EMERGENCY_MESSAGE = 'Crear o rotar tokens o secretos de firma, dar work:write, kpis:write o delegations:read, o cambiar la app de tareas o la empresa de las cifras requiere iniciar sesión con Microsoft.';
 
     /** The system shown in the detail panel (`?sistema=` in the address). */
     #[Url(as: 'sistema', history: true)]
@@ -339,7 +343,11 @@ class IntegrationManager extends Component
             return;
         }
 
-        if (($grantsWork || $grantsKpis) && ! $this->hasRecentLogin($recent)) {
+        // Who stands in for whom is personal data of everyone (contract
+        // docs/contrato-suplencias.md §3, §9): handed out like work:write.
+        $grantsDelegations = in_array(Integration::DELEGATIONS_READ, $new, true) && ! in_array(Integration::DELEGATIONS_READ, $old, true);
+
+        if (($grantsWork || $grantsKpis || $grantsDelegations) && ! $this->hasRecentLogin($recent)) {
             return;
         }
 
