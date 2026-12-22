@@ -20,9 +20,13 @@ use LogicException;
  *
  * Each write runs in its own transaction (a savepoint inside a caller's) and
  * first takes the next `seq` from the locked counter row
- * (DelegationSequence), so the counter lock is always the first lock and
- * every change reaches the feed in commit order. A write that turns out to
- * change nothing rolls back (UnchangedDelegation), so it spends no `seq`.
+ * (DelegationSequence): the counter lock is the first lock of the writer's
+ * own transaction, before any delegation row, so every change reaches the
+ * feed in commit order. A caller's outer transaction may already hold other
+ * locks: inside DirectorySync::store() the tenant's `directory_entries` are
+ * written first and revokeForAccounts() runs after, in a savepoint. A write
+ * that turns out to change nothing rolls back (UnchangedDelegation; only its
+ * savepoint when nested), so it spends no `seq`.
  *
  * Only the invariants of the data live here: two different accounts, a
  * non-empty interval, a revoked delegation is final. Who may write and the
