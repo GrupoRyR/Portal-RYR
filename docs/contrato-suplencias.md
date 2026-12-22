@@ -1,6 +1,6 @@
 # Contrato de integración: suplencias — Portal RYR
 
-> **Versión 0.1.1, aprobada por Jhon (2026-12-22).** Nada de esto está construido todavía en el portal (`origin/main` 3c458eb).
+> **Versión 0.1.2, aprobada por Jhon (2026-12-22).** En el portal están construidos los datos, la API de lectura y el permiso `delegations:read` (`main` d41347c); la pantalla de §2 todavía no.
 > Es el acuerdo entre el portal y las apps que necesitan saber quién suple a quién, para que ambos lados se construyan por separado y encajen.
 
 Este documento es para los equipos de las apps que leen las suplencias y para quien implemente la parte del portal. Nace del pedido de Tesorería (`buzon/portal/20261203-tesoreria-011.md` del centro de oficinas) y del diseño de Arquitectura e integración (`investigaciones/20261214-suplencias-portal.md` del centro).
@@ -10,7 +10,7 @@ Lo común con el [contrato de tareas y aprobaciones](contrato-tareas-aprobacione
 | Dato | Valor |
 |---|---|
 | **Identificador** | `portal-suplencias` |
-| **Versión** | 0.1.1 |
+| **Versión** | 0.1.2 |
 | **Estado** | Aprobado (`approved`) |
 | **Dueño** | `portal` |
 | **Consumidores** | `tesoreria` (primer consumidor) |
@@ -63,7 +63,7 @@ Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo d
 - **Administrador del portal** quiere decir el administrador (`portal_admin`) y el súper administrador (`super_admin`) del [manual de administración](manual-administracion.md), sección 1.2.
 - **La cuenta de emergencia no puede crear, editar ni revocar**: no tiene `oid` para figurar en `created_by` ni en `revoked_by`.
 - Nadie más crea una suplencia: ni el jefe de la persona ni la suplente.
-- Además, el portal revoca solo cuando la sincronización del directorio desactiva una de las dos cuentas (7.4).
+- Además, el portal revoca solo cuando una de las dos cuentas sale del directorio sincronizado o se desactiva su empresa (7.4).
 
 ### 2.2 Ediciones
 
@@ -285,9 +285,9 @@ Con una fecha se pierden o se repiten cambios hechos en el mismo segundo, y se d
 - **Una edición** (solo `starts_at` o `ends_at`, 2.2; por ejemplo, acortar `ends_at`) también sube el `seq` y sale en el feed.
 - Como cada fila tiene un solo `seq`, el feed trae el último estado de cada fila, no cada paso intermedio.
 
-### 7.4 Cuentas dadas de baja
+### 7.4 Cuentas que salen del directorio
 
-Cuando la sincronización del directorio desactiva una cuenta, el portal revoca las suplencias activas donde está, como titular o como suplente. Esas revocaciones llevan `revoked_by: null` y `revoked_via: "directory_sync"`, y salen en el feed.
+Cuando una cuenta **deja de estar en el directorio sincronizado**, el portal revoca las suplencias activas donde está, como titular o como suplente. Pasa si la cuenta se deshabilita o se borra en Microsoft, si es de invitado, si no tiene correo (ni `mail` ni un `userPrincipalName` válido) o si su correo deja de llevarla a una empresa activa del portal: en un inquilino con varias empresas decide el dominio y, si ningún dominio coincide, la empresa principal del inquilino; sin empresa principal, la cuenta sale. En un inquilino con una sola empresa el dominio no cuenta. Además, **desactivar una empresa** en el portal revoca las suplencias de las cuentas de esa empresa. Todo esto ocurre en la siguiente sincronización del directorio (una vez al día, a las 03:30 de Bogotá), no en el momento del cambio. La revocación no se deshace: si la cuenta vuelve, hay que crear una suplencia nueva (decisión de Jhon, 2026-12-22). Esas revocaciones llevan `revoked_by: null` y `revoked_via: "directory_sync"`, y salen en el feed.
 
 ### 7.5 Cursor vencido: `410`
 
@@ -409,5 +409,6 @@ Ninguna por ahora.
 | 0.1.0 | 2026-12-22 | Decisión de Jhon sobre la prueba antes de producción (sección 11): no hay integración de prueba en el portal; la app hace una prueba de humo de solo lectura con su token real el día que pasa a producción. Sin preguntas abiertas. |
 | 0.1.0 | 2026-12-22 | Jhon aprueba el contrato completo («Sí, apruebo»). Pasa de `draft` a `approved`; será `published` cuando el código esté en `main`. |
 | 0.1.1 | 2026-12-22 | PATCH por la revisión del Revisor, aprobado por Jhon («Sí, hazlo»): la consulta en vivo de 8.6 usa la copia solo ante tiempo agotado, error de red, `429` o `5xx`, y un `401`, `403` o `422` bloquea la acción (antes «o falla» podía leerse como fallar abierto); una suplencia revocada no se edita (2.2). |
+| 0.1.2 | 2026-12-22 | PATCH por la nota 3 del Revisor sobre el PR #134, aprobado por Jhon («Sí, documéntalo»): 7.4 dice todo lo que revoca la sincronización (cuenta deshabilitada o borrada, invitada, sin correo, o cuyo correo ya no la lleva a una empresa activa: por dominio en un inquilino con varias empresas, o a la principal del inquilino) y que desactivar una empresa revoca las suplencias de sus cuentas; la revocación no se deshace. El encabezado dice qué ya está construido. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
