@@ -1,6 +1,6 @@
 # Contrato de integración: suplencias — Portal RYR
 
-> **Versión 0.1.0, borrador (2026-12-22).** Nada de esto está construido todavía en el portal (`origin/main` 7bab6c7).
+> **Versión 0.1.0, aprobada por Jhon (2026-12-22).** Nada de esto está construido todavía en el portal (`origin/main` 7bab6c7).
 > Es el acuerdo entre el portal y las apps que necesitan saber quién suple a quién, para que ambos lados se construyan por separado y encajen.
 
 Este documento es para los equipos de las apps que leen las suplencias y para quien implemente la parte del portal. Nace del pedido de Tesorería (`buzon/portal/20261203-tesoreria-011.md` del centro de oficinas) y del diseño de Arquitectura e integración (`investigaciones/20261214-suplencias-portal.md` del centro).
@@ -11,7 +11,7 @@ Lo común con el [contrato de tareas y aprobaciones](contrato-tareas-aprobacione
 |---|---|
 | **Identificador** | `portal-suplencias` |
 | **Versión** | 0.1.0 |
-| **Estado** | Borrador (`draft`) |
+| **Estado** | Aprobado (`approved`) |
 | **Dueño** | `portal` |
 | **Consumidores** | `tesoreria` (primer consumidor) |
 | **Interfaz** | API HTTP de solo lectura |
@@ -350,8 +350,8 @@ Regla para las apps (Tesorería ya la eligió): en staging, la app usa un doble 
 
 - **Versión semántica:** MAJOR rompe a los consumidores; MINOR agrega (un campo o un endpoint nuevo); PATCH solo cambia el texto.
 - **La app ignora los campos que no conoce**, para que un cambio MINOR no la rompa.
-- **Estados:** `draft` (este), `approved`, `published` (con el código del portal ya en `main`) y `deprecated`.
-- **Consumidores:** `tesoreria` revisa este borrador y confirma con su `consumer_ack`. Otras oficinas que probablemente lo usen (`gestor-contabilidad`, `sgx-gastos`, `compras`) se suman como consumidores cuando lo pidan.
+- **Estados:** `draft`, `approved` (este), `published` (con el código del portal ya en `main`) y `deprecated`.
+- **Consumidores:** `tesoreria` confirmó la 0.1.0 con su `consumer_ack` (2026-12-22). Otras oficinas que probablemente lo usen (`gestor-contabilidad`, `sgx-gastos`, `compras`) se suman como consumidores cuando lo pidan.
 - **Cambios:** el portal los anuncia a los consumidores con un `contract_notice` del centro de oficinas. Un cambio en este contrato no obliga a reconfirmar el de tareas, ni al revés.
 - La ficha de este contrato va en `contratos/` del centro de oficinas; el texto completo es este archivo.
 
@@ -406,5 +406,6 @@ Ninguna por ahora.
 | 0.1.0 | 2026-12-22 | Decisiones del usuario sobre §14: crean, editan y revocan la titular y un administrador (`portal_admin` o `super_admin`), nunca la cuenta de emergencia; la suplente puede renunciar (`revoked_by` = suplente, `revoked_via: "portal"`); solo se editan `starts_at` y `ends_at`, y cambiar la suplente es revocar y crear; validaciones de la pantalla (sin inicio en el pasado, con 5 minutos de tolerancia; 90 días como máximo; suplente en el directorio sincronizado; sin cruces con la misma titular y la misma suplente); avisos de la pantalla del portal, fuera de la API. Quedan abiertas la emisión de tokens y la integración de prueba. |
 | 0.1.0 | 2026-12-22 | Decisión de Jhon sobre la emisión de `delegations:read` (sección 3): la da solo el súper administrador, con la misma confirmación de sesión que `work:write`, puede ir en la misma integración, y Jhon autoriza cada app. Queda abierta la integración de prueba. |
 | 0.1.0 | 2026-12-22 | Decisión de Jhon sobre la prueba antes de producción (sección 11): no hay integración de prueba en el portal; la app hace una prueba de humo de solo lectura con su token real el día que pasa a producción. Sin preguntas abiertas. |
+| 0.1.0 | 2026-12-22 | Jhon aprueba el contrato completo («Sí, apruebo»). Pasa de `draft` a `approved`; será `published` cuando el código esté en `main`. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
