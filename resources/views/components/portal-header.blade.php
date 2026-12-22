@@ -128,6 +128,11 @@
                         @if ($birthdayHref)
                             <a href="{{ $birthdayHref }}" class="{{ $row }}"><x-home.icon name="gift" class="{{ $icon }}" />Mi cumpleaños</a>
                         @endif
+                        {{-- «Mis suplencias» (DelegationController): every account with a Microsoft
+                             identity; no query (App\Delegations\DelegationAccounts::of()). --}}
+                        @if (\App\Delegations\DelegationAccounts::of(auth()->user()) !== null)
+                            <a href="{{ route('delegations.index') }}" class="{{ $row }}"><x-home.icon name="user" class="{{ $icon }}" />Mis suplencias</a>
+                        @endif
                         <x-assistant-link />
                         @if ($canAdminister)
                             <a href="{{ route('admin.index') }}" class="{{ $row }}"><x-home.icon name="settings" class="{{ $icon }}" />Administración</a>

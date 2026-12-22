@@ -1,6 +1,6 @@
 # Manual de administración — Portal RYR
 
-Este manual explica cómo administrar el Portal RYR: cada pantalla de **Administración**, la cuenta de emergencia, las tareas más frecuentes, la lista de pruebas en celulares y tablets antes de publicar cambios, las cuentas vinculadas de las personas que trabajan en varias empresas (§8) y cómo conectar Claude al portal (§10).
+Este manual explica cómo administrar el Portal RYR: cada pantalla de **Administración**, la cuenta de emergencia, las tareas más frecuentes, la lista de pruebas en celulares y tablets antes de publicar cambios, las cuentas vinculadas de las personas que trabajan en varias empresas (§8), cómo conectar Claude al portal (§10) y las suplencias (§17).
 
 - **Dirección:** https://apps.segurexlatam.net
 - **Para instalar o publicar el portal** en el servidor, vea `docs/despliegue.md`.
@@ -1078,3 +1078,69 @@ Cada cambio queda en **Auditoría**:
 | Un precio a mano aparece dos veces en la banda. | Se escribió con dos nombres distintos («Soda» y «Soda cáustica»). | Edite los precios para que usen el mismo nombre. |
 | La flecha de un precio a mano no aparece. | Es el primer precio de ese insumo, o el anterior estaba en otra unidad. | Nada; aparecerá con el siguiente precio en la misma unidad. |
 | Un editor de anuncios recibe «Acceso denegado» en Mercados. | La dirección tiene `?empresa=` de otra empresa, o su cuenta no tiene empresa. | Abra **Mercados** desde el menú, sin `?empresa=`. |
+
+## 17. Suplencias
+
+Una **suplencia** dice que, entre dos fechas, una cuenta (la **suplente**) reemplaza a otra (la **titular**), por ejemplo durante unas vacaciones. Vale para todas las aplicaciones que leen las suplencias del portal (la primera es Tesorería), no para una sola. Las reglas completas están en `docs/contrato-suplencias.md` §2.
+
+- **Una suplencia no da permisos.** Cada aplicación revisa que la suplente tenga el rol en esa empresa antes de dejarla actuar.
+- **No hay motivo.** El portal no pregunta ni guarda por qué se ausenta la persona.
+- **Vence sola** al llegar la fecha de fin, que no se incluye: una suplencia «hasta el 5 de enero a las 00:00» deja de valer justo a esa hora.
+- **Las fechas son en hora de Bogotá.** El portal las guarda en UTC y las apps las comparan como instantes.
+
+### 17.1 Quién puede hacer qué
+
+| Acción | Quién |
+|---|---|
+| Crear, cambiar fechas y revocar | La **cuenta titular** (la persona que se va a ausentar) o un **administrador del portal** (súper administrador o administrador). |
+| Renunciar | La **cuenta suplente**, sobre una suplencia donde ella es la suplente. |
+
+- Nadie más: ni el jefe de la persona ni la suplente crean una suplencia.
+- **La cuenta de emergencia no puede** crear, cambiar, revocar ni renunciar («Acceso denegado»): no tiene cuenta de Microsoft para quedar registrada. Tampoco una cuenta sin identidad de Microsoft.
+- El portal lo comprueba en el servidor en cada acción, no solo escondiendo botones.
+
+### 17.2 «Mis suplencias» (cada persona)
+
+1. En el inicio, toque su avatar y elija **Mis suplencias** (`/suplencias`).
+2. En **Nueva suplencia**, busque a la suplente por nombre, cargo, área o correo (al menos 3 letras) y pulse **Buscar**. La búsqueda mira el directorio de **todas las empresas activas** del portal: la suplente puede ser de otra empresa. Aparece aunque nunca haya entrado al portal; muestra solo nombre, cargo, empresa y correo, hasta 10 personas.
+3. Elija a la persona, escriba **Desde** y **Hasta (sin incluir)** en hora de Bogotá y pulse **Crear suplencia**.
+4. Si tiene cuentas vinculadas en otras empresas (§8), puede marcar **Crear también para mis otras cuentas**: se crea una suplencia por cuenta, con la misma suplente y las mismas fechas. Se crean todas o ninguna.
+
+La página muestra dos listas, cada una con su estado (ícono y palabra: **Programada**, **Vigente**, **Vencida** o **Revocada**):
+
+- **Te suplen:** las suplencias donde usted es la titular, con **Cambiar fechas** y **Revocar** mientras no hayan terminado.
+- **Suples a:** las suplencias donde usted es la suplente, con **Renunciar** mientras no hayan terminado.
+
+Cada lista muestra las 50 más recientes. Una suplencia creada para su otra cuenta aparece en la lista de esa cuenta: cambie de empresa en el encabezado para verla o revocarla.
+
+### 17.3 Cambiar fechas, revocar y renunciar
+
+- **Cambiar fechas:** solo se cambian el inicio y el fin. Para cambiar la suplente, revoque la suplencia y cree otra. Si cambia el inicio, no puede quedar en el pasado; acortar una suplencia que ya empezó sí se puede. Una suplencia revocada no se cambia.
+- **Revocar** (la titular o un administrador) y **Renunciar** (la suplente) piden confirmación, porque **no se pueden deshacer**: si hace falta otra vez, se crea una suplencia nueva.
+
+### 17.4 Lo que el portal rechaza
+
+| Mensaje | Por qué |
+|---|---|
+| «La suplente no puede ser la misma cuenta titular.» | Nadie se suple a sí mismo. |
+| «La suplente es otra cuenta de la misma persona titular: elige a otra persona.» | Las cuentas vinculadas de una persona (§8) no se suplen entre ellas. |
+| «El inicio no puede estar en el pasado.» | El inicio puede ser ahora (con 5 minutos de tolerancia) o más adelante. Al cambiar fechas, solo cuenta si cambia el inicio. |
+| «Una suplencia dura como máximo 90 días.» | Entre el inicio y el fin hay más de 90 días. |
+| «La suplente no está en el directorio de ninguna empresa activa del portal.» o «Esa persona ya no está en el directorio. Búscala de nuevo.» | La persona salió del directorio de Microsoft, o su empresa se desactivó en el portal. |
+| «Ya hay una suplencia activa de … para … que se cruza con esas fechas: del … al ….» | La misma titular ya tiene a la misma suplente en esas fechas. Dos suplentes distintas a la vez sí se permiten. |
+
+### 17.5 Avisos por correo
+
+El portal envía un correo, con la marca de la empresa de quien lo recibe:
+
+- Al **crear** o **revocar** una suplencia, a la **suplente**.
+- Si lo hizo un administrador (o la persona desde otra de sus cuentas, §17.2), también a la **titular**.
+- Cuando la suplente **renuncia**, a la **titular** y a los **administradores del portal** (súper administradores, administradores y los correos de `PORTAL_SUPER_ADMIN_EMAILS`), para que nombren a otra persona.
+
+Cambiar fechas no envía correo. Si un correo falla, la suplencia queda igual y el error queda en el registro del servidor.
+
+### 17.6 Auditoría
+
+Cada alta, cambio de fechas, revocación y renuncia queda en **Auditoría › Cambios**, a nombre de la cuenta que lo hizo y sobre la cuenta titular (si ya entró alguna vez al portal; si no, sin «Sobre qué»). La línea dice el evento: `delegation.created` (alta), `delegation.updated` (cambio de fechas), `delegation.revoked` (revocación) o `delegation.resigned` (renuncia). **(ver cambios)** muestra la titular (`principal`) y la suplente (`substitute`) con nombre y correo, **Desde**, **Hasta** en hora de Bogotá y el identificador de la suplencia (`delegation`, `dlg_…`), el mismo que las aplicaciones guardan en su propia auditoría. Al cambiar fechas muestra el antes y el después. Para ver las de una persona, búsquela por nombre o correo: aparecen las que hizo y las que son de su cuenta titular.
+
+Las revocaciones automáticas de la sincronización del directorio (una cuenta que sale de Microsoft o una empresa desactivada, `docs/contrato-suplencias.md` §7.4) no son de una persona: no aparecen en Auditoría ni envían correo.
