@@ -262,6 +262,22 @@ class MyDelegationsPageTest extends TestCase
         $this->assertSame('2026-12-16 05:00:00', $delegation->fresh()->getRawOriginal('ends_at'));
     }
 
+    public function test_an_ended_one_admits_no_resignation(): void
+    {
+        $delegation = $this->delegate($this->ana, $this->ana, self::account($this->luis), '2026-12-14 10:12', '2026-12-16 00:00');
+        $this->travelTo(self::at('2026-12-16 08:00'));
+        Notification::fake();
+
+        $this->actingAs($this->luis)->get(route('delegations.index'))
+            ->assertOk()
+            ->assertDontSee(route('delegations.resign.confirm', $delegation));
+        $this->actingAs($this->luis)->get(route('delegations.resign.confirm', $delegation))->assertForbidden();
+        $this->actingAs($this->luis)->post(route('delegations.resign', $delegation))->assertForbidden();
+
+        $this->assertFalse($delegation->fresh()->isRevoked());
+        Notification::assertNothingSent();
+    }
+
     public function test_new_dates_never_end_in_the_past(): void
     {
         $delegation = $this->delegate($this->ana, $this->ana, self::account($this->luis), '2026-12-14 10:12', '2027-01-05 00:00');

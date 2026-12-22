@@ -80,6 +80,7 @@ Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo d
 
 - Una renuncia es una revocación: `status: revoked`, `revoked_by` con la cuenta suplente y `revoked_via: "portal"`.
 - Al renunciar, el portal avisa a la cuenta titular y a los administradores del portal, para que nombren a otra persona (2.5).
+- Una suplencia vencida (su `ends_at` ya pasó) o revocada no admite renuncia.
 
 ### 2.4 Validaciones al crear y al editar
 
@@ -414,6 +415,6 @@ Ninguna por ahora.
 | 0.1.0 | 2026-12-22 | Jhon aprueba el contrato completo («Sí, apruebo»). Pasa de `draft` a `approved`; será `published` cuando el código esté en `main`. |
 | 0.1.1 | 2026-12-22 | PATCH por la revisión del Revisor, aprobado por Jhon («Sí, hazlo»): la consulta en vivo de 8.6 usa la copia solo ante tiempo agotado, error de red, `429` o `5xx`, y un `401`, `403` o `422` bloquea la acción (antes «o falla» podía leerse como fallar abierto); una suplencia revocada no se edita (2.2). |
 | 0.1.2 | 2026-12-22 | PATCH por la nota 3 del Revisor sobre el PR #134, aprobado por Jhon («Sí, documéntalo»): 7.4 dice todo lo que revoca la sincronización (cuenta deshabilitada o borrada, invitada, sin correo, o cuyo correo ya no la lleva a una empresa activa: por dominio en un inquilino con varias empresas, o a la principal del inquilino) y que desactivar una empresa revoca las suplencias de sus cuentas; la revocación no se deshace. El encabezado dice qué ya está construido. |
-| 0.1.3 | 2026-12-22 | PATCH por el hallazgo H1 de la revisión del PR #137, aprobado por Jhon («Sí, bloquéalo»): no se edita una suplencia cuyo fin ya pasó y una edición no acepta un fin en el pasado. Además, por el hallazgo V1 de la misma revisión, 2.1 y 2.4 dicen que una cuenta invitada (B2B) no usa la pantalla ni aparece en el buscador de la suplente. |
+| 0.1.3 | 2026-12-22 | PATCH por el hallazgo H1 de la revisión del PR #137, aprobado por Jhon («Sí, bloquéalo»): no se edita una suplencia cuyo fin ya pasó y una edición no acepta un fin en el pasado. Además, por el hallazgo V1 de la misma revisión, 2.1 y 2.4 dicen que una cuenta invitada (B2B) no usa la pantalla ni aparece en el buscador de la suplente. Por la revisión de código del mismo PR, 2.3 dice que una suplencia vencida o revocada no admite renuncia. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).

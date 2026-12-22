@@ -400,6 +400,27 @@ class DelegationActionsTest extends TestCase
         $this->assertTrue($entry->causer->is($this->luis));
     }
 
+    public function test_an_ended_or_revoked_one_admits_no_resignation(): void
+    {
+        $ended = $this->create($this->ana, from: '2026-12-14 10:12', until: '2026-12-16 00:00');
+        $running = $this->create($this->ana, substitute: $this->marta, from: '2026-12-14 10:12', until: '2027-01-05 00:00');
+        $revoked = $this->create($this->luis, self::account($this->luis), self::account($this->ana), from: '2026-12-14 10:12', until: '2027-01-05 00:00');
+        $this->actions->revoke($this->luis, $revoked);
+        $this->travelTo(self::at('2026-12-16 00:00'));
+        Notification::fake();
+
+        // Nobody is told to name another substitute for one that is over.
+        $this->assertForbidden(fn () => $this->actions->resign($this->luis, $ended));
+        $this->assertForbidden(fn () => $this->actions->resign($this->ana, $revoked->fresh()));
+        $this->assertFalse($ended->fresh()->isRevoked());
+        Notification::assertNothingSent();
+        $this->assertSame(0, Activity::query()->where('event', DelegationActions::RESIGNED)->count());
+
+        // One still running admits it.
+        $marta = User::factory()->microsoft($this->derivados)->create(['azure_oid' => $this->marta->oid, 'email' => 'marta@derivados.com']);
+        $this->assertTrue($this->actions->resign($marta, $running));
+    }
+
     public function test_the_e_mail_says_who_whom_and_when_in_bogota_and_never_a_reason(): void
     {
         $delegation = $this->create($this->admin, substitute: $this->marta);

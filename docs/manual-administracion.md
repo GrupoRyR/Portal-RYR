@@ -1122,7 +1122,7 @@ Cada lista muestra las 50 más recientes.
 ### 17.3 Cambiar fechas, revocar y renunciar
 
 - **Cambiar fechas:** solo se cambian el inicio y el fin. Para cambiar la suplente, revoque la suplencia y cree otra. Si cambia el inicio, no puede quedar en el pasado; acortar una suplencia que ya empezó sí se puede, si el nuevo fin sigue en el futuro. El fin nunca puede quedar en el pasado. Una suplencia revocada o vencida no se cambia («Acceso denegado»).
-- **Revocar** (la titular o un administrador) y **Renunciar** (la suplente) piden confirmación, porque **no se pueden deshacer**: si hace falta otra vez, se crea una suplencia nueva.
+- **Revocar** (la titular o un administrador) y **Renunciar** (la suplente) piden confirmación, porque **no se pueden deshacer**: si hace falta otra vez, se crea una suplencia nueva. Una suplencia vencida o revocada no admite renuncia: ya no hay nada que dejar.
 
 ### 17.4 Lo que el portal rechaza
 

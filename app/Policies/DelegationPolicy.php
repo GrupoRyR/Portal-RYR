@@ -60,9 +60,7 @@ class DelegationPolicy
      */
     public function update(User $user, Delegation $delegation): bool
     {
-        return ! $delegation->isRevoked()
-            && CarbonImmutable::now()->lt($delegation->ends_at)
-            && $this->principalOrAdmin($user, $delegation);
+        return $this->open($delegation) && $this->principalOrAdmin($user, $delegation);
     }
 
     /**
@@ -75,11 +73,23 @@ class DelegationPolicy
     }
 
     /**
-     * Only the substitute account resigns (§2.3).
+     * Only the substitute account resigns (§2.3), and only while it is not
+     * over: an ended or revoked one admits no resignation (0.1.3), so the
+     * principal and the administrators are never told to name another
+     * substitute for nothing.
      */
     public function resign(User $user, Delegation $delegation): bool
     {
-        return DelegationAccounts::of($user)?->equals($delegation->substitute()) === true;
+        return $this->open($delegation)
+            && DelegationAccounts::of($user)?->equals($delegation->substitute()) === true;
+    }
+
+    /**
+     * Neither revoked nor ended.
+     */
+    private function open(Delegation $delegation): bool
+    {
+        return ! $delegation->isRevoked() && CarbonImmutable::now()->lt($delegation->ends_at);
     }
 
     private function principalOrAdmin(User $user, Delegation $delegation): bool

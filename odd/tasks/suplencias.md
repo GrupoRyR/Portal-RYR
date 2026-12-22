@@ -64,6 +64,8 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
   - [x] S6d. **N2 (baja): nombres como Markdown en los correos.** Ruta: en línea. El proyecto no tenía un ayudante para esto: `DelegationNotice` suma uno privado que escapa la barra invertida, el acento grave, `*`, `_`, `[`, `]`, `|`, `~` y `#`, y un `+`, `-` o `1.` al inicio, solo en el cuerpo (el asunto es texto plano). El HTML ya lo escapa la plantilla (`{{ $line }}`).
     - Evidencia: RED 0/1 en `DelegationActionsTest::test_names_in_the_e_mail_are_never_markdown` (la línea salía sin escapar); GREEN 1/1: el correo renderizado no tiene el enlace, ni `<em>`, ni un `<h1>` con el nombre.
     - Ronda 2 (verificador independiente, baja): un salto de línea dentro de un nombre abría una lista, un bloque de código o un `<br>`. Ahora todo espacio en blanco (`\s+`, Unicode) se junta en uno antes de escapar. RED 0/1 en `test_line_breaks_in_a_name_never_start_a_new_markdown_block` (la línea salía con los saltos); GREEN 1/1.
+  - [x] S6e. **Revisión de código (importante): renuncia a una vencida.** Ruta: delegada (escritor). `DelegationPolicy::resign` solo miraba la suplente: un `POST /suplencias/{id}/renunciar` sobre una vencida la revocaba y escribía a la titular y a cada administrador «nombra a otra persona». Ahora rechaza una revocada o una cuyo `ends_at` ya llegó (mismo chequeo que `update`, en un `open()` privado); `revoke` no cambia (interpretación 16). Contrato 0.1.3 §2.3 y fila de §15 (mismo PATCH); manual §17.3.
+    - Evidencia: RED 0/2 (`DelegationActionsTest::test_an_ended_or_revoked_one_admits_no_resignation`: la renuncia a una vencida no daba 403; `MyDelegationsPageTest::test_an_ended_one_admits_no_resignation`: la confirmación daba `200`); GREEN 2/2, sin correos ni entrada en Auditoría; la renuncia a una en curso sigue valiendo.
 
 ## Criterios de aceptación (tramo 1)
 
@@ -78,7 +80,7 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
 ## Criterios de aceptación (tramo 2)
 
 - Crean, cambian fechas y revocan solo la cuenta titular y un administrador del portal (`portal_admin`, `super_admin`) con identidad de Microsoft; la suplente solo renuncia (`revoked_by` = suplente, `revoked_via: "portal"`); la cuenta de emergencia y una cuenta sin `azure_oid`/`tenant_id` reciben `403`. Lo impone `DelegationPolicy` en el servidor, en cada acción.
-- Solo se editan `starts_at` y `ends_at`; una revocada o vencida no se edita (0.1.3); la regla del inicio en el pasado solo aplica si cambia `starts_at`; el fin nuevo nunca queda en el pasado (5 minutos de tolerancia).
+- Solo se editan `starts_at` y `ends_at`; una revocada o vencida no se edita ni admite renuncia (0.1.3); la regla del inicio en el pasado solo aplica si cambia `starts_at`; el fin nuevo nunca queda en el pasado (5 minutos de tolerancia).
 - Una cuenta invitada (B2B) recibe `403` en toda la pantalla, también en el buscador.
 - Se rechazan: la misma cuenta, otra cuenta de la misma persona (`person_id` solo para rechazar), inicio en el pasado (5 minutos de tolerancia), más de 90 días, suplente fuera del directorio de una empresa activa (lectura simple antes de la transacción) y un cruce con otra activa de la misma titular y la misma suplente (dentro de `DelegationWriter`, después del bloqueo del contador).
 - Los formularios reciben la hora de Bogotá y el escritor guarda UTC.
