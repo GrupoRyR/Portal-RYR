@@ -60,23 +60,27 @@ class DelegationNotice extends Notification
             ->markdown('notifications::email', ['brand' => MailBrand::for($this->brand)])
             ->greeting('Hola:');
 
+        // Names come from Microsoft Entra: plain text in the subject, never
+        // Markdown in the body.
+        [$principal, $substitute, $actor] = array_map(self::markdown(...), [$this->principal, $this->substitute, $this->actor]);
+
         match ($this->kind) {
             self::CREATED => $mail->subject('Eres suplente de '.$this->principal)
-                ->line("{$this->actor} te nombró suplente de {$this->principal} en el portal.")
+                ->line("{$actor} te nombró suplente de {$principal} en el portal.")
                 ->line($period)
                 ->line('Una suplencia no da permisos: cada aplicación revisa tus roles antes de dejarte actuar.')
                 ->line('Si no puedes ser suplente, renuncia en «Mis suplencias».'),
             self::CREATED_FOR_YOU => $mail->subject('Se creó una suplencia para tu cuenta')
-                ->line("{$this->actor} nombró a {$this->substitute} suplente de tu cuenta {$this->principal}.")
+                ->line("{$actor} nombró a {$substitute} suplente de tu cuenta {$principal}.")
                 ->line($period),
             self::REVOKED => $mail->subject('Ya no eres suplente de '.$this->principal)
-                ->line("{$this->actor} revocó la suplencia en la que eras suplente de {$this->principal}.")
+                ->line("{$actor} revocó la suplencia en la que eras suplente de {$principal}.")
                 ->line($period),
             self::REVOKED_FOR_YOU => $mail->subject('Se revocó una suplencia de tu cuenta')
-                ->line("{$this->actor} revocó la suplencia de {$this->substitute} para tu cuenta {$this->principal}.")
+                ->line("{$actor} revocó la suplencia de {$substitute} para tu cuenta {$principal}.")
                 ->line($period),
             default => $mail->subject($this->substitute.' renunció a una suplencia')
-                ->line("{$this->substitute} renunció a ser suplente de {$this->principal}.")
+                ->line("{$substitute} renunció a ser suplente de {$principal}.")
                 ->line($period)
                 ->line('Si hace falta, nombra a otra persona en «Mis suplencias» o en Administración › Suplencias.'),
         };
@@ -85,6 +89,18 @@ class DelegationNotice extends Notification
             ->action('Ver las suplencias', $this->url)
             ->line('Si no reconoces este cambio, avisa a TI.')
             ->salutation('Portal RYR');
+    }
+
+    /**
+     * $text as literal Markdown: no link, image, emphasis, code, table or
+     * heading, and no list when it starts a line. The mail layout already
+     * escapes HTML (`<`, `>`, `&`), so those stay as they are.
+     */
+    private static function markdown(string $text): string
+    {
+        $text = preg_replace('/[\\\\`*_\[\]|~#]/u', '\\\\$0', trim($text)) ?? '';
+
+        return preg_replace(['/^([+-])/', '/^(\d+)([.)])/'], ['\\\\$1', '$1\\\\$2'], $text) ?? '';
     }
 
     /**

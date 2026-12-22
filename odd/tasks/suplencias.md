@@ -61,6 +61,8 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
     - Evidencia: RED 0/4 (`DelegationActionsTest`: vencida editable y fin pasado aceptado; `MyDelegationsPageTest`: `GET`/`PUT` de una vencida daban `200`/`302` y el fin pasado no daba error); GREEN 4/4; `--filter=Delegation` 153 pasan y 4 omitidas.
   - [x] S6c. **N1 (baja): el manual decía que el directorio es solo de la propia empresa.** Ruta: en línea. §9.4 del manual suma la excepción del buscador de la suplente (todas las empresas activas, como permite §2.4 y dice la interpretación 10) y §17.2 nombra el área, que el buscador sí muestra (`DirectoryEntry::roleLine()`).
     - Evidencia: solo documentación; releída contra `DelegationPeople::search()` (`MIN_SEARCH` 3, `MAX_RESULTS` 10, empresas activas) y las dos vistas.
+  - [x] S6d. **N2 (baja): nombres como Markdown en los correos.** Ruta: en línea. El proyecto no tenía un ayudante para esto: `DelegationNotice` suma uno privado que escapa la barra invertida, el acento grave, `*`, `_`, `[`, `]`, `|`, `~` y `#`, y un `+`, `-` o `1.` al inicio, solo en el cuerpo (el asunto es texto plano). El HTML ya lo escapa la plantilla (`{{ $line }}`).
+    - Evidencia: RED 0/1 en `DelegationActionsTest::test_names_in_the_e_mail_are_never_markdown` (la línea salía sin escapar); GREEN 1/1: el correo renderizado no tiene el enlace, ni `<em>`, ni un `<h1>` con el nombre.
 
 ## Criterios de aceptación (tramo 1)
 

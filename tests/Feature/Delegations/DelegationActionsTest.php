@@ -412,4 +412,20 @@ class DelegationActionsTest extends TestCase
         $this->assertContains('Del 20 de diciembre de 2026, 00:00 al 5 de enero de 2027, 00:00 (hora de Bogotá).', $mail->introLines);
         $this->assertSame(route('delegations.index'), $mail->actionUrl);
     }
+
+    public function test_names_in_the_e_mail_are_never_markdown(): void
+    {
+        // Names come from Microsoft Entra; nobody may turn one into a link.
+        $mail = (new DelegationNotice(DelegationNotice::CREATED, 'Ana [Pagos](https://evil.example)', 'Marta Ríos', '# *Jhon* Castro', self::at('2026-12-20 00:00'), self::at('2027-01-05 00:00'), $this->derivados, route('delegations.index')))
+            ->toMail(new AnonymousNotifiable);
+
+        $this->assertSame('Eres suplente de Ana [Pagos](https://evil.example)', $mail->subject);
+        $this->assertContains('\# \*Jhon\* Castro te nombró suplente de Ana \[Pagos\](https://evil.example) en el portal.', $mail->introLines);
+
+        $html = (string) $mail->render();
+        $this->assertStringNotContainsString('href="https://evil.example"', $html);
+        $this->assertStringNotContainsString('<em>Jhon</em>', $html);
+        $this->assertDoesNotMatchRegularExpression('/<h1[^>]*>[^<]*Jhon/', $html);
+        $this->assertStringContainsString('# *Jhon* Castro te nombró suplente de Ana [Pagos](https://evil.example) en el portal.', $html);
+    }
 }
