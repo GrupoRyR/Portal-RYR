@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AppCatalogController;
 use App\Http\Controllers\Api\AppStatusController;
+use App\Http\Controllers\Api\DelegationController;
 use App\Http\Controllers\Api\KpiController;
 use App\Http\Controllers\Api\WorkItemController;
 use App\Models\Integration;
@@ -46,4 +47,13 @@ Route::prefix('v1')
         Route::put('/kpis', KpiController::class)
             ->middleware('abilities:'.Integration::KPIS_WRITE)
             ->name('kpis.update');
+
+        // Delegations (docs/contrato-suplencias.md §6 and §7): read only.
+        Route::get('/delegations/active', [DelegationController::class, 'active'])
+            ->middleware('abilities:'.Integration::DELEGATIONS_READ)
+            ->name('delegations.active');
+
+        Route::get('/delegations/changes', [DelegationController::class, 'changes'])
+            ->middleware('abilities:'.Integration::DELEGATIONS_READ)
+            ->name('delegations.changes');
     });

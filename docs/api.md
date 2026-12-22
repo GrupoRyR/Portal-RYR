@@ -204,13 +204,24 @@ Todas las respuestas de error son JSON, aunque la llamada no envíe `Accept: app
 { "message": "Unauthenticated." }
 ```
 
+Algunos errores traen además un campo `code`, un identificador fijo en inglés para que su sistema decida sin leer `message` (el texto de `message` puede cambiar). Hoy solo existe uno:
+
+| `code` | Código HTTP | Qué hacer |
+|---|---|---|
+| `cursor_expired` | `410` | El cursor de `GET /delegations/changes` es anterior a una purga. Borre su copia y recargue desde `after=0` (sección 9). |
+
+```json
+{ "message": "The cursor is older than a purge. Delete the copy and reload from after=0.", "code": "cursor_expired" }
+```
+
 | Código | Cuándo |
 |---|---|
 | `401` | Falta el token, no existe, fue revocado o fue reemplazado al rotarlo. |
 | `403` | El token no tiene el permiso del endpoint, la llamada viene de una IP que no está en su lista, o un token con `kpis:write` no tiene empresa. |
 | `404` | No existe una app con ese `slug`, el `external_id` tiene caracteres no permitidos, o la dirección no existe. |
+| `410` | `"code": "cursor_expired"`: el cursor de `GET /delegations/changes` es anterior a una purga (sección 9). |
 | `413` | El cuerpo de un `PUT /work-items/...` pasa de 8 KB, o el de un `PUT /kpis` pasa de 16 KB. |
-| `422` | Datos inválidos. `errors` dice qué campo falló, por ejemplo `{"message": "...", "errors": {"status": ["..."]}}`. |
+| `422` | Datos inválidos. `errors` dice qué campo (o parámetro de la dirección) falló, por ejemplo `{"message": "...", "errors": {"status": ["..."]}}`. |
 | `429` | Demasiadas llamadas (ver Límites). Espere los segundos que indica el encabezado `Retry-After`. |
 | `5xx` | Error del portal. Reintente más tarde, con espera creciente. |
 
@@ -337,3 +348,59 @@ curl -s -X PUT "https://apps.segurexlatam.net/api/v1/kpis" \
   -H "Content-Type: application/json" \
   --data @cifras.json
 ```
+
+---
+
+## 9. Suplencias
+
+Las apps leen quién suple a quién y entre qué fechas. El acuerdo completo (recurso, reglas de uso, ejemplos, pruebas desde staging) está en [`contrato-suplencias.md`](contrato-suplencias.md). Esta sección resume lo que el portal ya responde. La API **solo lee**: las suplencias se crean, editan y revocan en una pantalla del portal.
+
+| Endpoint | Permiso | Qué hace |
+|---|---|---|
+| `GET /api/v1/delegations/active` | `delegations:read` | Las suplencias vigentes en un momento para una cuenta, como titular o como suplente (contrato §6). `200` con `{"items": [...]}`; si no hay ninguna, `"items": []`, nunca `404`. |
+| `GET /api/v1/delegations/changes` | `delegations:read` | Los cambios desde un cursor, para la copia de la app (contrato §7). `200` con `items`, `next_cursor` y `has_more`. |
+
+Antes de usarlos, la integración necesita el permiso `delegations:read` en **Administración → Integraciones** (sección 1). Puede ir en la misma integración que `work:write`.
+
+### 9.1 `active`
+
+```bash
+curl -s "https://apps.segurexlatam.net/api/v1/delegations/active?tenant_id=6f1c2a9e-0000-4000-8000-000000000001&oid=5c2e8d14-0000-4000-8000-000000000003&as=substitute&at=2026-12-22T09:30:00-05:00" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+| Parámetro | Obligatorio | Reglas |
+|---|---|---|
+| `tenant_id`, `oid` | Sí | La cuenta que se consulta: dos GUID. Mayúsculas o minúsculas dan lo mismo. |
+| `as` | Sí | `principal` (quién suple a esta cuenta) o `substitute` (a quién suple esta cuenta). |
+| `at` | No | ISO 8601 **con zona** (`Z`, `-05:00`…), segundos opcionales. Por defecto, ahora. Codifique el `+` como `%2B`. Sin zona responde `422`. |
+
+- Vigente quiere decir `status: active` y `starts_at ≤ at < ends_at`: vale desde `starts_at` y deja de valer justo en `ends_at`.
+- Solo suplencias directas: si C suple a B y B suple a A, la consulta de C no trae la de A.
+- Van en orden de `seq`.
+
+### 9.2 `changes`
+
+```bash
+curl -s "https://apps.segurexlatam.net/api/v1/delegations/changes?after=0&limit=500" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+| Parámetro | Obligatorio | Reglas |
+|---|---|---|
+| `after` | Sí | El último `next_cursor` guardado; `0` para la primera carga. Un entero de 0 en adelante. |
+| `limit` | No | Filas por página, de 1 a 500. Por defecto 100. Fuera de ese rango responde `422`. |
+
+- Trae las suplencias cuyo `seq` es mayor que `after`, en orden de `seq`, cada una en su estado actual. Pida de nuevo con `after=<next_cursor>` mientras `has_more` sea `true`.
+- Sin cambios nuevos responde `"items": []`, `next_cursor` igual al `after` enviado y `has_more: false`.
+- `seq` puede tener huecos. Nunca se borra una fila: una revocación sale en el feed con `status: revoked`, `revoked_at` y `revoked_via` (`portal`, o `directory_sync` si la sincronización del directorio dio de baja una de las dos cuentas; entonces `revoked_by` es `null`).
+- El portal asigna cada `seq` dentro de la misma transacción que el cambio, así que un `seq` menor nunca aparece después de uno mayor.
+- Un cursor anterior a una purga responde `410` con `"code": "cursor_expired"` (sección 4); `after=0` siempre funciona. En esta versión el portal no purga filas.
+
+### 9.3 El recurso
+
+Cada elemento de `items` tiene exactamente los campos del contrato §5: `id` (`dlg_…`), `principal` y `substitute` (`{tenant_id, oid}`), `starts_at`, `ends_at`, `status` (`active` o `revoked`), `created_by`, `created_at`, `revoked_by`, `revoked_at`, `revoked_via` y `seq`. No hay motivo de la ausencia.
+
+Las fechas se guardan en UTC y se responden en hora de Bogotá con su zona (`2026-12-20T00:00:00-05:00`). Compare **instantes**, nunca textos.
+
+Las dos llamadas solo leen: repetirlas siempre es seguro y no crean una entrada en Auditoría (quedan en el «Último uso» de la integración). Cuentan en el límite de la sección 5.
