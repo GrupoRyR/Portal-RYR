@@ -1141,7 +1141,7 @@ En **Administración › Suplencias** (`/admin/suplencias`) un administrador del
 - **Nueva suplencia:** busque y elija a la **titular** y a la **suplente** en el directorio de todas las empresas activas (al menos 3 letras), escriba **Desde** y **Hasta (sin incluir)** y pulse **Crear suplencia**. Valen las mismas reglas de §17.4.
 - **Cambiar fechas** y **Revocar** aparecen en las suplencias que no han terminado. Revocar pide confirmación porque no se puede deshacer.
 - Cuando un administrador crea o revoca una suplencia, el portal avisa por correo a la suplente **y a la titular** (§17.6).
-- La tabla «Qué puede hacer cada rol» de **Roles** todavía no tiene la fila de Suplencias.
+- La tabla «Qué puede hacer cada rol» de **Roles** tiene la fila **Suplencias**.
 
 ### 17.6 Avisos por correo
 

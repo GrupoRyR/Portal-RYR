@@ -6,6 +6,7 @@ use App\Models\Announcement;
 use App\Models\App;
 use App\Models\AppCategory;
 use App\Models\Company;
+use App\Models\Delegation;
 use App\Models\Event;
 use App\Models\ItService;
 use App\Models\MarketInput;
@@ -89,6 +90,13 @@ final class RoleMatrix
                 'Roles',
                 ['super_admin' => 'Solo editores', 'portal_admin' => 'Solo editores', 'announcements_editor' => false],
                 fn (User $user) => $user->can('viewAny', Role::class),
+            ),
+            // Portal administrators with a Microsoft identity, never the
+            // emergency account (App\Policies\DelegationPolicy).
+            new RoleMatrixSection(
+                'Suplencias',
+                ['super_admin' => true, 'portal_admin' => true, 'announcements_editor' => false],
+                fn (User $user) => $user->can('viewAny', Delegation::class),
             ),
             new RoleMatrixSection(
                 'Auditoría e informe de uso',
