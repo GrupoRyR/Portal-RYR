@@ -3,6 +3,7 @@
 use App\Http\Controllers\Account\AccountController;
 use App\Http\Controllers\Account\BirthdayController;
 use App\Http\Controllers\Account\ClaudeConnectionController;
+use App\Http\Controllers\Account\DelegationController;
 use App\Http\Controllers\Account\LinkedAccountController;
 use App\Http\Controllers\Account\PushSubscriptionController;
 use App\Http\Controllers\Account\SwitchAccountController;
@@ -38,6 +39,7 @@ use App\Models\Announcement;
 use App\Models\App;
 use App\Models\AppCategory;
 use App\Models\Company;
+use App\Models\Delegation;
 use App\Models\Event;
 use App\Models\ItService;
 use App\Models\MarketInput;
@@ -176,6 +178,40 @@ Route::middleware('auth')->group(function () {
         ->whereNumber('user')
         ->middleware('throttle:20,1')
         ->name('account.switch');
+
+    // «Mis suplencias» (docs/contrato-suplencias.md §2,
+    // App\Http\Controllers\Account\DelegationController): the account's
+    // delegations as principal and as substitute. Revoking and resigning
+    // are a confirmation page, then a POST. A 403 for the emergency account,
+    // guests (B2B) and accounts without a Microsoft identity
+    // (App\Policies\DelegationPolicy).
+    // The page holds the directory search of every company (§2.4): throttled.
+    Route::get('/suplencias', [DelegationController::class, 'index'])
+        ->middleware('throttle:60,1')
+        ->name('delegations.index');
+    Route::middleware('throttle:20,1')->group(function () {
+        $delegation = 'dlg_[0-9A-HJKMNP-TV-Z]{26}';
+
+        Route::post('/suplencias', [DelegationController::class, 'store'])->name('delegations.store');
+        Route::get('/suplencias/{delegation}/editar', [DelegationController::class, 'edit'])
+            ->where('delegation', $delegation)
+            ->name('delegations.edit');
+        Route::put('/suplencias/{delegation}', [DelegationController::class, 'update'])
+            ->where('delegation', $delegation)
+            ->name('delegations.update');
+        Route::get('/suplencias/{delegation}/revocar', [DelegationController::class, 'confirmRevoke'])
+            ->where('delegation', $delegation)
+            ->name('delegations.revoke.confirm');
+        Route::post('/suplencias/{delegation}/revocar', [DelegationController::class, 'revoke'])
+            ->where('delegation', $delegation)
+            ->name('delegations.revoke');
+        Route::get('/suplencias/{delegation}/renunciar', [DelegationController::class, 'confirmResign'])
+            ->where('delegation', $delegation)
+            ->name('delegations.resign.confirm');
+        Route::post('/suplencias/{delegation}/renunciar', [DelegationController::class, 'resign'])
+            ->where('delegation', $delegation)
+            ->name('delegations.resign');
+    });
 
     // Every announcement the user may see (the home shows the latest ones).
     Route::get('/anuncios', [AnnouncementController::class, 'index'])->name('announcements.index');
@@ -345,6 +381,14 @@ Route::middleware(['auth', 'role:super_admin|portal_admin|announcements_editor']
         Route::view('/roles', 'admin.roles.index')
             ->can('viewAny', Role::class)
             ->name('roles.index');
+
+        // Suplencias (docs/contrato-suplencias.md §2.1): portal administrators
+        // with a Microsoft identity, never the emergency account
+        // (App\Policies\DelegationPolicy::viewAny). App\Livewire\Admin\DelegationManager
+        // re-authorizes every action through App\Delegations\DelegationActions.
+        Route::view('/suplencias', 'admin.suplencias')
+            ->can('viewAny', Delegation::class)
+            ->name('delegations.index');
 
         // App\Policies\AdminSections::ACTIVITY (Auditoría and Informe de uso):
         // super_admin and portal_admin.

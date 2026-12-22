@@ -29,8 +29,12 @@ use LogicException;
  * savepoint when nested), so it spends no `seq`.
  *
  * Only the invariants of the data live here: two different accounts, a
- * non-empty interval, a revoked delegation is final. Who may write and the
- * screen's rules (§2.1, §2.4) belong to the caller.
+ * non-empty interval, a revoked delegation is final, and no overlap with
+ * another active delegation of the same principal and substitute (§2.4).
+ * The overlap is read after the counter lock, which every write takes first,
+ * so two simultaneous writes of one pair cannot both pass it. Who may write
+ * and the screen's other rules (§2.1, §2.4) belong to the caller
+ * (DelegationActions).
  */
 final class DelegationWriter
 {
@@ -47,6 +51,7 @@ final class DelegationWriter
 
         return DB::transaction(function () use ($principal, $substitute, $startsAt, $endsAt, $createdBy) {
             $seq = DelegationSequence::next();
+            self::assertNoOverlap($principal, $substitute, $startsAt, $endsAt);
             $now = CarbonImmutable::now();
 
             $delegation = new Delegation;
@@ -74,7 +79,8 @@ final class DelegationWriter
      * New `starts_at` and `ends_at` (§2.2). The same instants change
      * nothing and keep the `seq`. A revoked delegation is final: editing it
      * throws, also when the caller still holds a copy from before the
-     * revocation.
+     * revocation. Moving it over another active delegation of the same pair
+     * throws OverlappingDelegation.
      */
     public function edit(Delegation $delegation, DateTimeInterface $startsAt, DateTimeInterface $endsAt): Delegation
     {
@@ -93,6 +99,8 @@ final class DelegationWriter
                     && UtcDateTime::toStorage($current->ends_at) === UtcDateTime::toStorage($endsAt)) {
                     throw new UnchangedDelegation($current);
                 }
+
+                self::assertNoOverlap($current->principal(), $current->substitute(), $startsAt, $endsAt, $current->id);
 
                 $current->forceFill([
                     'starts_at' => $startsAt,
@@ -218,6 +226,33 @@ final class DelegationWriter
     private function lockRow(Delegation $delegation): Delegation
     {
         return Delegation::query()->whereKey($delegation->getKey())->lockForUpdate()->firstOrFail();
+    }
+
+    /**
+     * Another active delegation of the same principal and substitute whose
+     * half-open interval meets [starts_at, ends_at) (§2.4, §5.3). Runs after
+     * the counter lock: no lock of its own is needed, every writer waits on
+     * that one.
+     *
+     * @throws OverlappingDelegation
+     */
+    private static function assertNoOverlap(Account $principal, Account $substitute, DateTimeInterface $startsAt, DateTimeInterface $endsAt, ?string $except = null): void
+    {
+        $existing = Delegation::query()
+            ->where('principal_tenant_id', $principal->tenantId)
+            ->where('principal_oid', $principal->oid)
+            ->where('substitute_tenant_id', $substitute->tenantId)
+            ->where('substitute_oid', $substitute->oid)
+            ->where('status', Delegation::STATUS_ACTIVE)
+            ->where('starts_at', '<', UtcDateTime::toStorage($endsAt))
+            ->where('ends_at', '>', UtcDateTime::toStorage($startsAt))
+            ->when($except !== null, fn (Builder $query) => $query->whereKeyNot($except))
+            ->orderBy('seq')
+            ->first();
+
+        if ($existing !== null) {
+            throw new OverlappingDelegation($existing);
+        }
     }
 
     private static function assertInterval(DateTimeInterface $startsAt, DateTimeInterface $endsAt): void

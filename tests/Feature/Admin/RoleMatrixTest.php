@@ -36,6 +36,7 @@ class RoleMatrixTest extends TestCase
             'Estado de TI',
             'Mercados',
             'Roles',
+            'Suplencias',
             'Auditoría e informe de uso',
             'Configuración',
         ], array_map(fn ($section) => $section->label, RoleMatrix::sections()));
@@ -47,7 +48,8 @@ class RoleMatrixTest extends TestCase
     public function test_every_cell_matches_what_the_role_can_really_do(): void
     {
         foreach (array_keys(RoleMatrix::ROLES) as $role) {
-            $user = User::factory()->create();
+            // As people really sign in: with Microsoft (Suplencias needs it).
+            $user = User::factory()->microsoft()->create();
             $user->assignRole($role);
 
             foreach (RoleMatrix::sections() as $section) {
@@ -62,11 +64,21 @@ class RoleMatrixTest extends TestCase
 
     public function test_people_without_a_role_can_do_nothing(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->microsoft()->create();
 
         foreach (RoleMatrix::sections() as $section) {
             $this->assertFalse($section->check($user), "«{$section->label}» is open to users without a role.");
         }
+    }
+
+    public function test_the_emergency_account_never_manages_delegations(): void
+    {
+        $emergency = User::factory()->emergency()->create();
+        $emergency->assignRole('super_admin');
+
+        $suplencias = collect(RoleMatrix::sections())->firstWhere('label', 'Suplencias');
+
+        $this->assertFalse($suplencias->check($emergency));
     }
 
     public function test_the_expected_grants(): void
@@ -86,6 +98,7 @@ class RoleMatrixTest extends TestCase
             'Estado de TI' => [true, true, true, false],
             'Mercados' => [true, true, true, false],
             'Roles' => [true, true, false, false],
+            'Suplencias' => [true, true, false, false],
             'Auditoría e informe de uso' => [true, true, false, false],
             'Configuración' => [true, false, false, false],
         ], $grants);

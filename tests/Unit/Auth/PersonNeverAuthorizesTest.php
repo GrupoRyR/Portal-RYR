@@ -65,6 +65,13 @@ class PersonNeverAuthorizesTest extends TestCase
         // needs a Microsoft sign-in of that very account
         // (App\Mcp\AccountConfirmation) before the connection may use it.
         'app/Mcp/ConsentAccounts.php' => ['LinkedAccounts'],
+        // Delegations (docs/contrato-suplencias.md §2.4): the portal only
+        // REJECTS a substitute that is another account of the same person
+        // as the principal. SamePerson's answer is used only by
+        // App\Delegations\DelegationActions to refuse a create or an edit;
+        // it never authorizes anything (who may act is DelegationPolicy,
+        // per account).
+        'app/Delegations/SamePerson.php' => ['person_id'],
     ];
 
     private static function root(): string
