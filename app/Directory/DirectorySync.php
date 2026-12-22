@@ -2,6 +2,8 @@
 
 namespace App\Directory;
 
+use App\Delegations\Account;
+use App\Delegations\DelegationWriter;
 use App\Microsoft\AppOnlyToken;
 use App\Microsoft\GraphAppException;
 use App\Models\Company;
@@ -39,6 +41,9 @@ use Throwable;
  *   they were, logs a warning without secrets and goes on with the next
  *   one.
  * - Entries of tenants without an active company are removed.
+ * - The active delegations of every account removed here, as principal or
+ *   as substitute, are revoked in the same transaction
+ *   (docs/contrato-suplencias.md §7.4, App\Delegations\DelegationWriter).
  *
  * @see https://learn.microsoft.com/en-us/graph/api/user-list
  * @see https://learn.microsoft.com/en-us/graph/paging
@@ -70,6 +75,7 @@ final class DirectorySync
     public function __construct(
         private readonly AppOnlyToken $tokens,
         private readonly Http $http,
+        private readonly DelegationWriter $delegations,
         private readonly int $maxUsers = self::MAX_USERS,
     ) {}
 
@@ -107,8 +113,13 @@ final class DirectorySync
             }
         }
 
-        // A deactivated company's people leave the directory too.
-        DirectoryEntry::query()->whereNotIn('tenant_id', $tenantIds)->delete();
+        // A deactivated company's people leave the directory too, and
+        // their delegations end with them.
+        DB::transaction(function () use ($tenantIds) {
+            $gone = DirectoryEntry::query()->whereNotIn('tenant_id', $tenantIds)->toBase()->get(['tenant_id', 'azure_oid']);
+            $this->delegations->revokeForAccounts(self::accounts($gone));
+            DirectoryEntry::query()->whereNotIn('tenant_id', $tenantIds)->delete();
+        });
 
         return new DirectorySyncResult($companies, $failed);
     }
@@ -291,9 +302,31 @@ final class DirectorySync
             foreach ($stale->pluck('id')->chunk(self::UPSERT_CHUNK) as $ids) {
                 DirectoryEntry::query()->whereKey($ids->values()->all())->delete();
             }
+
+            $this->delegations->revokeForAccounts(self::accounts($stale->map(fn (object $entry) => (object) [
+                'tenant_id' => $tenantId,
+                'azure_oid' => $entry->azure_oid,
+            ])));
         });
 
         return $summary;
+    }
+
+    /**
+     * The delegation accounts of removed directory entries; an entry whose
+     * ids are not GUIDs cannot be in a delegation and is skipped.
+     *
+     * @param  Collection<int, object>  $entries  With `tenant_id` and `azure_oid`.
+     * @return list<Account>
+     */
+    private static function accounts(Collection $entries): array
+    {
+        return $entries
+            ->filter(fn (object $entry) => preg_match(self::GUID, strtolower((string) $entry->tenant_id)) === 1
+                && preg_match(self::GUID, strtolower((string) $entry->azure_oid)) === 1)
+            ->map(fn (object $entry) => new Account((string) $entry->tenant_id, (string) $entry->azure_oid))
+            ->values()
+            ->all();
     }
 
     /**

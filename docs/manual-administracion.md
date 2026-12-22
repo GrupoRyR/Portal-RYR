@@ -41,6 +41,7 @@ Las acciones que abren el portal a una organización entera o entregan llaves a 
 - Cambiar el inquilino (organización de Microsoft) de una empresa.
 - Crear o rotar un token de Integraciones.
 - Dar `work:write` a un sistema o cambiar su app de tareas (app del catálogo o URL base).
+- Dar `delegations:read` a un sistema (leer las suplencias, `docs/contrato-suplencias.md` §3). Jhon autoriza cada app que lo recibe.
 
 El portal lo lleva a Microsoft y lo devuelve a la misma pantalla. Microsoft debe haber registrado el inicio de sesión hace menos de 5 minutos: por eso pide la contraseña otra vez. Después de confirmar, la confirmación vale 10 minutos.
 
@@ -211,12 +212,12 @@ Todo cambio queda en **Auditoría**. Quien ya agregó un evento a su calendario 
 
 ### 2.7 Integraciones (solo súper administrador)
 
-Tokens para que otros sistemas (monitores, herramientas de TI) lean el catálogo o reporten el estado de las aplicaciones, y para que la app de tareas publique tareas y aprobaciones. Si nadie los usa, el portal funciona igual. Detalle técnico en `docs/api.md` y `docs/contrato-tareas-aprobaciones.md`.
+Tokens para que otros sistemas (monitores, herramientas de TI) lean el catálogo o reporten el estado de las aplicaciones, para que la app de tareas publique tareas y aprobaciones, y para que las apps lean las suplencias. Si nadie los usa, el portal funciona igual. Detalle técnico en `docs/api.md`, `docs/contrato-tareas-aprobaciones.md` y `docs/contrato-suplencias.md`.
 
 - **Lista:** sistema, permisos, token enmascarado (`ryr_…xxxx`), último uso y estado (**Activo** / **Revocado**).
-- **Nuevo token** (pide confirmar con Microsoft): nombre del sistema, permisos (leer el catálogo, reportar estados, publicar tareas y aprobaciones) e IP permitidas (opcional; vacío = cualquier IP). Con `work:write` también pide la **app del catálogo** y la **URL base de la app** (vea 4.7). Pulse **Crear token**.
+- **Nuevo token** (pide confirmar con Microsoft): nombre del sistema, permisos (leer el catálogo, reportar estados, publicar tareas y aprobaciones, publicar las cifras gerenciales, leer las suplencias) e IP permitidas (opcional; vacío = cualquier IP). Con `work:write` también pide la **app del catálogo** y la **URL base de la app** (vea 4.7). Pulse **Crear token**.
 - **El token se muestra una sola vez.** Cópielo con **Copiar**, guárdelo en un lugar seguro, marque «Ya lo guardé en un lugar seguro» y pulse **Listo**. El portal no lo puede volver a mostrar.
-- **Detalle de un sistema:** permisos (se pueden cambiar), IP permitidas (**+ Agregar IP**, **Quitar**), **App de tareas y aprobaciones** (app del catálogo y URL base, **Guardar app**), **Secreto de firma** (solo con `work:write`, vea 4.7) y últimos cambios de estado que hizo. Dar `work:write` y cambiar la app o la URL base piden confirmar con Microsoft; quitar un permiso no.
+- **Detalle de un sistema:** permisos (se pueden cambiar), IP permitidas (**+ Agregar IP**, **Quitar**), **App de tareas y aprobaciones** (app del catálogo y URL base, **Guardar app**), **Secreto de firma** (solo con `work:write`, vea 4.7) y últimos cambios de estado que hizo. Dar `work:write` o `delegations:read` y cambiar la app o la URL base piden confirmar con Microsoft; quitar un permiso no. `delegations:read` no pide nada más y puede ir en el mismo sistema que `work:write`: quien lo tiene ve todas las suplencias (quién falta y cuándo), por eso Jhon autoriza cada app que lo recibe.
 - **Rotar** (pide confirmar con Microsoft): crea un token nuevo; el anterior deja de funcionar de inmediato y hay que poner el nuevo en el sistema.
 - **Revocar:** el token deja de funcionar de inmediato y no se puede deshacer. No pide confirmar con Microsoft, para poder cortar rápido un token filtrado. Si tenía `work:write`, sus tareas y aprobaciones y su secreto de firma se borran del portal.
 - **Panel gerencial:** con `kpis:write`, el robot de SAP publica las cifras de **una** empresa, la que elija en **Empresa de las cifras**. Vea §12.
@@ -307,7 +308,7 @@ Todo cambio queda en **Auditoría** («Creó la fuente de noticias «El Tiempo»
 Sirve para entrar a Administración **cuando el inicio de sesión con Microsoft no funciona** (secreto de la app vencido, consentimiento revocado, caída de Microsoft, acceso condicional mal configurado). No sirve para el uso diario.
 
 - **Cómo entrar:** abra `https://apps.segurexlatam.net/acceso-emergencia` (o la ruta definida en `PORTAL_EMERGENCY_PATH`). No hay ningún enlace a esa página en el portal. Escriba el correo y la contraseña, y luego el código de 6 dígitos de la app autenticadora.
-- **Qué puede hacer:** lo mismo que un súper administrador, **excepto** crear empresas, cambiar inquilinos, crear o rotar tokens, dar `work:write` y cambiar la app de tareas de un sistema (esas acciones exigen confirmar con Microsoft). Sí puede revocar tokens y quitar permisos.
+- **Qué puede hacer:** lo mismo que un súper administrador, **excepto** crear empresas, cambiar inquilinos, crear o rotar tokens, dar `work:write` o `delegations:read` y cambiar la app de tareas de un sistema (esas acciones exigen confirmar con Microsoft). Sí puede revocar tokens y quitar permisos.
 - **Crear o cambiar la contraseña** (por SSH en el servidor):
 
   ```bash

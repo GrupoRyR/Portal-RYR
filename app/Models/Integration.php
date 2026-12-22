@@ -63,12 +63,20 @@ class Integration extends Model
 
     public const KPIS_WRITE = 'kpis:write';
 
+    /**
+     * Read the delegations, who stands in for whom and when
+     * (docs/contrato-suplencias.md §3): personal data, so it is granted like
+     * `work:write` (App\Livewire\Admin\IntegrationManager).
+     */
+    public const DELEGATIONS_READ = 'delegations:read';
+
     /** The only abilities a token may have, with their description. */
     public const ABILITIES = [
         self::CATALOG_READ => 'Leer el catálogo de apps, sin usuarios ni reglas',
         self::STATUS_WRITE => 'Reportar si una app funciona, falla o está caída',
         self::WORK_WRITE => 'Publicar tareas y aprobaciones en el inicio de cada persona',
         self::KPIS_WRITE => 'Publicar las cifras del panel gerencial de una empresa',
+        self::DELEGATIONS_READ => 'Leer las suplencias: quién suple a quién y entre qué fechas',
     ];
 
     /** Rate limit of each token (named limiter `api`). */
