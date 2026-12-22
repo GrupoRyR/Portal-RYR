@@ -3,6 +3,7 @@
 namespace App\View\Components\Layouts;
 
 use App\Models\Company;
+use App\Models\Delegation;
 use App\Models\ItService;
 use App\Models\MarketInput;
 use App\Models\NewsSource;
@@ -91,6 +92,10 @@ class Admin extends Component
                     ? ['label' => 'Empresas', 'icon' => 'building', 'route' => 'admin.companies.index', 'active' => 'admin.companies.*']
                     : null,
                 ['label' => 'Roles', 'icon' => 'user-check', 'route' => 'admin.roles.index', 'active' => 'admin.roles.*'],
+                // Portal administrators with a Microsoft identity (App\Policies\DelegationPolicy).
+                $this->user->can('viewAny', Delegation::class)
+                    ? ['label' => 'Suplencias', 'icon' => 'calendar', 'route' => 'admin.delegations.index', 'active' => 'admin.delegations.*']
+                    : null,
                 // API tokens: super admins only (AdminSections::INTEGRATIONS).
                 $this->user->can(AdminSections::INTEGRATIONS)
                     ? ['label' => 'Integraciones', 'icon' => 'plug', 'route' => 'admin.integrations.index', 'active' => 'admin.integrations.*']

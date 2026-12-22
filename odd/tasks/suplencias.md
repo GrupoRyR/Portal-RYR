@@ -47,10 +47,12 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
   - [x] S5a. **Sin cruces bajo el bloqueo.** Ruta: en línea. `DelegationWriter` rechaza (`OverlappingDelegation`) un alta o una edición que se cruza con otra suplencia activa de la misma titular y la misma suplente, leyendo después del bloqueo del contador; prueba en MariaDB con una segunda conexión que espera ese bloqueo.
     - Evidencia: RED 3/5 en `DelegationOverlapTest` (no había comprobación; la quinta es una guarda que ya pasaba); GREEN 5/5, y `tests/Feature/Delegations` + `tests/Unit/Delegations` 88 pasan y 3 omitidas (MariaDB). La prueba nueva de `DelegationsMariaDbTest` no corre en esta máquina (no hay MariaDB): la corre el trabajo `mysql` de CI.
   - [x] S5b. **Reglas de la pantalla, permisos, Auditoría y avisos.** Ruta: en línea. Política `DelegationPolicy` (§2.1), servicio `DelegationActions` con las validaciones de §2.4 (lecturas simples antes de la transacción de escritura), Auditoría de cada acción (registro `delegations`) y avisos por correo (`DelegationNotifier`, §2.5).
-    - Evidencia: **sin RED limpio**: el servicio, la política y los avisos se escribieron antes que `DelegationActionsTest`. La primera corrida de esas pruebas falló porque la ruta `delegations.index` (enlace de los correos) aún no existía; con la página, GREEN 16/16.
-  - [x] S5c. **«Mis suplencias».** Ruta: en línea. Página de la persona (`/suplencias`, formularios sin JavaScript): las suyas como titular y como suplente, crear con el buscador del directorio (también para sus otras cuentas, §2.6), cambiar fechas, revocar y renunciar con confirmación. Enlace en el menú de la cuenta. Sección §17 del manual.
+    - Evidencia: **sin RED limpio**: el servicio, la política y los avisos se escribieron antes que `DelegationActionsTest`. La primera corrida de esas pruebas falló porque la ruta `delegations.index` (enlace de los correos) aún no existía; con la página, GREEN 16/16 (15 después de S5e, que cambió las dos pruebas de §2.6 por una).
+  - [x] S5c. **«Mis suplencias».** Ruta: en línea. Página de la persona (`/suplencias`, formularios sin JavaScript): las suyas como titular y como suplente, crear con el buscador del directorio, cambiar fechas, revocar y renunciar con confirmación. «Crear también para mis otras cuentas» (§2.6) se construyó y se quitó: ver interpretación 11 y «Pendiente». Enlace en el menú de la cuenta. Sección §17 del manual.
     - Evidencia: RED 26 de 30 en error en `MyDelegationsPageTest` + `DelegationActionsTest` (sin rutas ni controlador); GREEN 30/30; `tests/Feature/Delegations` + `tests/Unit/Delegations` 118 pasan y 4 omitidas (MariaDB). `vendor/bin/pint --test`: limpio.
-  - [ ] S5d. **Administración › Suplencias.** Ruta: en línea. Vista de administrador para ver, crear, cambiar fechas y revocar las de cualquiera. Sección en el manual de administración.
+  - [x] S5d. **Administración › Suplencias.** Ruta: en línea. Vista de administrador (`/admin/suplencias`, Livewire `DelegationManager`) para ver todas, filtrar, crear con dos buscadores del directorio, cambiar fechas y revocar con confirmación. Entrada en el menú «Organización». El correo de una renuncia lleva a los administradores a esta sección. Secciones §2.12 y §17.5 del manual.
+    - Evidencia: **sin RED limpio**: `AdminDelegationsTest` se escribió antes que el componente, pero no se corrió antes de escribirlo. GREEN 6/6 (una aserción de orden corregida en la primera corrida); `tests/Feature/Delegations` 114 pasan y 4 omitidas (MariaDB); `tests/Feature/Admin` en verde.
+  - [x] S5e. **Sin autorización por la persona.** Ruta: en línea. La primera suite completa (4075 pruebas: 4061 pasan, 2 fallan, 12 omitidas) mostró que `PersonNeverAuthorizesTest` rechaza `LinkedAccounts` en `DelegationAccounts` (crear para otra cuenta de la persona, §2.6) y `person_id` en `DelegationActions` (rechazo de la misma persona, §2.4). Se quitó la creación para cuentas vinculadas y el rechazo pasó a `SamePerson`. Queda roja una prueba: ver «Pendiente».
 
 ## Criterios de aceptación (tramo 1)
 
@@ -61,6 +63,17 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
 - Cada alta, edición o revocación recibe un `seq` mayor que todos los anteriores, en la misma transacción que la escritura.
 - Una baja del directorio revoca las suplencias activas de esa cuenta, con `revoked_by: null` y `revoked_via: "directory_sync"`.
 - Dar `delegations:read` pide confirmar con Microsoft; la cuenta de emergencia no puede.
+
+## Criterios de aceptación (tramo 2)
+
+- Crean, cambian fechas y revocan solo la cuenta titular y un administrador del portal (`portal_admin`, `super_admin`) con identidad de Microsoft; la suplente solo renuncia (`revoked_by` = suplente, `revoked_via: "portal"`); la cuenta de emergencia y una cuenta sin `azure_oid`/`tenant_id` reciben `403`. Lo impone `DelegationPolicy` en el servidor, en cada acción.
+- Solo se editan `starts_at` y `ends_at`; una revocada no se edita; la regla del pasado solo aplica si cambia `starts_at`.
+- Se rechazan: la misma cuenta, otra cuenta de la misma persona (`person_id` solo para rechazar), inicio en el pasado (5 minutos de tolerancia), más de 90 días, suplente fuera del directorio de una empresa activa (lectura simple antes de la transacción) y un cruce con otra activa de la misma titular y la misma suplente (dentro de `DelegationWriter`, después del bloqueo del contador).
+- Los formularios reciben la hora de Bogotá y el escritor guarda UTC.
+- Avisos por correo (§2.5): a la suplente al crear y revocar; a la titular si lo hizo otra cuenta; a la titular y a los administradores en una renuncia.
+- §2.6: cada fila es de cuenta a cuenta; una cuenta vinculada no crea para otra (interpretación 11).
+- Cada alta, edición, revocación y renuncia queda en Auditoría (registro `delegations`).
+- «Mis suplencias» para toda cuenta con Microsoft y Administración › Suplencias para los administradores, con su sección en el manual.
 
 ## Comprobaciones
 
@@ -77,6 +90,13 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
 - Cada tarea cierra con un commit por unidad de trabajo, con sus pruebas y su documentación. ~400 líneas por PR es una guía de planeación, no un tope.
 - El coordinador abre los PR, fusiona y despliega.
 
+## Pendiente (fuera de la superficie de este tramo)
+
+1. **`tests/Unit/Auth/PersonNeverAuthorizesTest.php` falla para `app/Delegations/SamePerson.php`** (menciona `person_id`). El contrato §2.4 exige rechazar otra cuenta de la misma persona y dice que `person_id` se usa «solo para rechazar». Hace falta una línea en `ALLOWED` de esa prueba, con su comentario: `'app/Delegations/SamePerson.php' => ['person_id'],` (rechaza una suplente que es otra cuenta de la misma persona titular; nunca autoriza). Sin ella, el trabajo `tests` de CI queda rojo.
+2. **`app/Audit/AuditPresenter.php`**: verbos y etiquetas en español para el registro `delegations` (`delegation.created` → «Creó una suplencia de», `delegation.updated` → «Cambió las fechas de una suplencia de», `delegation.revoked` → «Revocó una suplencia de», `delegation.resigned` → «Renunció a una suplencia de»; campos `principal` → «Titular», `substitute` → «Suplente», `delegation` → «Suplencia»). Hoy Auditoría muestra el evento y los campos crudos; el manual §17.7 lo describe así.
+3. **`app/Admin/RoleMatrix.php` y su prueba**: una fila «Suplencias» (súper administrador y administrador). `RoleMatrixTest` crea usuarios sin identidad de Microsoft, y la política exige una, así que la fila necesita también cambiar esa prueba.
+4. **§2.6 «Crear también para mis otras cuentas»**: no se ofrece (interpretación 11). Volver a ofrecerlo es una decisión de Jhon sobre `PersonNeverAuthorizesTest`.
+
 ## Interpretaciones y preguntas
 
 Decisiones tomadas donde el contrato no dice el detalle. Ninguna cambia el contrato; cualquiera se puede revisar.
@@ -89,7 +109,19 @@ Decisiones tomadas donde el contrato no dice el detalle. Ninguna cambia el contr
 6. **Hora de las respuestas:** siempre `America/Bogota` (lo fija el contrato), no `config('app.timezone')`. Las suplencias se guardan en UTC, a diferencia del resto del portal, que guarda la hora de Bogotá.
 7. **Precisión:** los instantes se guardan al segundo. `at` admite fracciones de segundo y se compara bien con el intervalo semiabierto.
 8. **Mensajes de error** en inglés, como el resto de la API; `errors` nombra el parámetro.
-9. **Reglas de la pantalla** (§2.1 quién puede, §2.4 validaciones) quedan para el tramo 2. El servicio de escritura solo impone lo que vale para todos: dos cuentas distintas, intervalo no vacío y que una revocada es final.
+9. **Reglas de la pantalla** (§2.1 quién puede, §2.4 validaciones) quedan para el tramo 2. El servicio de escritura solo impone lo que vale para todos: dos cuentas distintas, intervalo no vacío y que una revocada es final. En el tramo 2 se le sumó el cruce de la misma pareja, para leerlo bajo el bloqueo del contador.
+
+Tramo 2:
+
+10. **Buscador de la suplente en todas las empresas.** El contrato permite titular y suplente en inquilinos distintos (§2.4), así que el buscador mira el directorio de todas las empresas activas, no solo el de la propia (como `/personas`). Para no abrir el directorio de otra empresa más de lo necesario: al menos 3 letras, máximo 10 personas, y solo nombre, cargo, área, empresa y correo.
+11. **«Crear también para mis otras cuentas» (§2.6) no se ofrece.** El contrato dice que la pantalla «puede» ofrecerlo. Se construyó y la suite completa lo rechazó: `Tests\Unit\Auth\PersonNeverAuthorizesTest` prohíbe que la persona (`person_id`, `LinkedAccounts`) autorice algo fuera del código de vinculación, y crear para otra cuenta de la persona es eso. Se quitó: cada cuenta crea la suya (cambiando de empresa en el encabezado), y el manual lo explica. Volver a ofrecerlo necesita que Jhon decida una excepción en esa prueba.
+12. **Aviso a la titular.** El contrato dice «si quien la creó o la revocó fue un administrador». Se avisa a la titular siempre que la acción la hizo otra cuenta que la titular, que hoy solo puede ser un administrador. Si un administrador crea una suplencia para sí mismo, no se le avisa a sí mismo.
+13. **Administradores avisados en una renuncia:** usuarios con `super_admin` o `portal_admin` más los correos de `PORTAL_SUPER_ADMIN_EMAILS` que aún no son cuentas, como `CompanyAdminNotifier`.
+14. **Canal de los avisos: correo** (Microsoft Graph, `Notification::route('mail', …)`), con la marca de la empresa de quien lo recibe. Es el único canal del portal que llega a una suplente que está en el directorio pero nunca entró (el aviso al celular necesita una suscripción y la campana del inicio se calcula, no guarda avisos). Cambiar fechas no envía correo: el contrato no lo pide.
+15. **Revocar una revocada** no es un `403`: no cambia nada, no audita ni avisa, y la pantalla dice «ya estaba revocada».
+16. **Botones solo en las que no han terminado.** El contrato deja editar una activa ya vencida, y el servicio lo permite; la pantalla no ofrece botones en las vencidas porque no cambian nada para las apps.
+17. **Auditoría.** `subject_id` de `activity_log` es numérico y el `id` de una suplencia es texto, así que el sujeto es la cuenta titular en el portal (si existe) y el `id` va en las propiedades (`delegation`). `App\Audit\AuditPresenter` no está en la superficie de este tramo: Auditoría muestra el evento crudo (`delegation.created · Ana Pérez`) y las etiquetas `principal`, `substitute` y `delegation`. Ver «Pendiente» abajo.
+18. **Errores de la pantalla en español**, a diferencia de la API.
 
 ## Plan del tramo 2 (S5)
 

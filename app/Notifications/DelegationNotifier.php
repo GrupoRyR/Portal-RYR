@@ -21,8 +21,7 @@ use Throwable;
  * them.
  *
  * - Created or revoked: the substitute; the principal too when the actor is
- *   not the principal account (an administrator, or the person's other
- *   account, §2.6).
+ *   not the principal account (an administrator).
  * - Resigned: the principal and the portal administrators.
  *
  * Sent after the surrounding transaction commits, synchronously, like
@@ -46,7 +45,7 @@ class DelegationNotifier
         $recipients = [[$principal->email, $principal->company, route('delegations.index')]];
 
         foreach ($this->administrators() as [$email, $company]) {
-            $recipients[] = [$email, $company, route('delegations.index')];
+            $recipients[] = [$email, $company, route('admin.delegations.index')];
         }
 
         $this->send($delegation, DelegationNotice::RESIGNED, $principal, $substitute, $substitute->name, $recipients);

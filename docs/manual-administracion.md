@@ -25,8 +25,8 @@ Los roles no se reparten a mano, salvo el de editor de anuncios:
 
 | Rol | Quién lo recibe | Qué puede hacer |
 |---|---|---|
-| **Súper administrador** (`super_admin`) | Quien tenga su correo en `PORTAL_SUPER_ADMIN_EMAILS` (archivo `.env` del servidor) y entre con Microsoft. | Todo: empresas, aplicaciones, categorías, anuncios, eventos, mercados, roles, auditoría, informe de uso, integraciones y configuración. |
-| **Administrador** (`portal_admin`) | Quien esté en el grupo de seguridad `APP-PortalAdmin` de la organización de Segurex, identificado por su ID de objeto (`PORTAL_ADMIN_GROUP_ID`), y haya entrado con esa organización (`PORTAL_ADMIN_TENANT_ID`). Se asigna y se quita solo, en cada inicio de sesión. | Aplicaciones, categorías, anuncios, eventos, mercados, roles (solo editores de anuncios), auditoría e informe de uso. No ve Empresas, Integraciones ni Configuración. |
+| **Súper administrador** (`super_admin`) | Quien tenga su correo en `PORTAL_SUPER_ADMIN_EMAILS` (archivo `.env` del servidor) y entre con Microsoft. | Todo: empresas, aplicaciones, categorías, anuncios, eventos, mercados, roles, suplencias, auditoría, informe de uso, integraciones y configuración. |
+| **Administrador** (`portal_admin`) | Quien esté en el grupo de seguridad `APP-PortalAdmin` de la organización de Segurex, identificado por su ID de objeto (`PORTAL_ADMIN_GROUP_ID`), y haya entrado con esa organización (`PORTAL_ADMIN_TENANT_ID`). Se asigna y se quita solo, en cada inicio de sesión. | Aplicaciones, categorías, anuncios, eventos, mercados, roles (solo editores de anuncios), suplencias, auditoría e informe de uso. No ve Empresas, Integraciones ni Configuración. |
 | **Editor de anuncios** (`announcements_editor`) | Se asigna a mano en **Roles**. | Solo **Anuncios**, **Eventos**, **Estado de TI** (§13) y **Mercados** (§16), y solo para su propia empresa. |
 
 Un grupo con el nombre `APP-PortalAdmin` en otra empresa, o en un Team, no da ningún rol. Si `PORTAL_ADMIN_GROUP_ID` o `PORTAL_ADMIN_TENANT_ID` no están configurados, nadie es administrador del portal. Solo hay un grupo de administradores, el de Segurex: las empresas no tienen grupo propio.
@@ -300,6 +300,10 @@ Solo el súper administrador entra a esta pantalla, como a Integraciones: cada f
 Cada fuente guarda sus 30 noticias más recientes, y el portal borra las de más de 60 días. Si una fuente falla, las demás se leen igual y sus noticias anteriores se siguen mostrando.
 
 Todo cambio queda en **Auditoría** («Creó la fuente de noticias «El Tiempo»», con la empresa, la pestaña, la dirección y si está activa). Las lecturas de cada hora no se registran en Auditoría.
+
+### 2.12 Suplencias
+
+Quién reemplaza a quién y entre qué fechas, para todas las personas del portal. La usan el súper administrador y el administrador; la cuenta de emergencia no («Acceso denegado»). Se explica en §17.5.
 
 ---
 
@@ -1104,14 +1108,14 @@ Una **suplencia** dice que, entre dos fechas, una cuenta (la **suplente**) reemp
 1. En el inicio, toque su avatar y elija **Mis suplencias** (`/suplencias`).
 2. En **Nueva suplencia**, busque a la suplente por nombre, cargo, área o correo (al menos 3 letras) y pulse **Buscar**. La búsqueda mira el directorio de **todas las empresas activas** del portal: la suplente puede ser de otra empresa. Aparece aunque nunca haya entrado al portal; muestra solo nombre, cargo, empresa y correo, hasta 10 personas.
 3. Elija a la persona, escriba **Desde** y **Hasta (sin incluir)** en hora de Bogotá y pulse **Crear suplencia**.
-4. Si tiene cuentas vinculadas en otras empresas (§8), puede marcar **Crear también para mis otras cuentas**: se crea una suplencia por cuenta, con la misma suplente y las mismas fechas. Se crean todas o ninguna.
+4. Si se ausenta de varias cuentas (por ejemplo, Segurex y Derivados), son **varias suplencias, una por cuenta**: cambie de empresa en el encabezado (§8.3) y créela también desde la otra cuenta. Vincular cuentas no deja crear una suplencia para la otra.
 
 La página muestra dos listas, cada una con su estado (ícono y palabra: **Programada**, **Vigente**, **Vencida** o **Revocada**):
 
 - **Te suplen:** las suplencias donde usted es la titular, con **Cambiar fechas** y **Revocar** mientras no hayan terminado.
 - **Suples a:** las suplencias donde usted es la suplente, con **Renunciar** mientras no hayan terminado.
 
-Cada lista muestra las 50 más recientes. Una suplencia creada para su otra cuenta aparece en la lista de esa cuenta: cambie de empresa en el encabezado para verla o revocarla.
+Cada lista muestra las 50 más recientes.
 
 ### 17.3 Cambiar fechas, revocar y renunciar
 
@@ -1129,17 +1133,27 @@ Cada lista muestra las 50 más recientes. Una suplencia creada para su otra cuen
 | «La suplente no está en el directorio de ninguna empresa activa del portal.» o «Esa persona ya no está en el directorio. Búscala de nuevo.» | La persona salió del directorio de Microsoft, o su empresa se desactivó en el portal. |
 | «Ya hay una suplencia activa de … para … que se cruza con esas fechas: del … al ….» | La misma titular ya tiene a la misma suplente en esas fechas. Dos suplentes distintas a la vez sí se permiten. |
 
-### 17.5 Avisos por correo
+### 17.5 Administración › Suplencias (súper administrador y administrador)
+
+En **Administración › Suplencias** (`/admin/suplencias`) un administrador del portal ve todas las suplencias y crea, cambia las fechas o revoca la de cualquier persona. La cuenta de emergencia no entra. Renunciar es solo de la suplente, en «Mis suplencias».
+
+- **Lista:** cada suplencia dice quién suple a quién, la empresa y el correo de las dos cuentas, las fechas en hora de Bogotá, quién la creó, su identificador (`dlg_…`) y el estado con ícono y palabra. Arriba, **Vigentes y programadas** (por defecto) o **Todas** (también las vencidas y las revocadas), y **Buscar titular o suplente** por nombre o correo. 25 por página.
+- **Nueva suplencia:** busque y elija a la **titular** y a la **suplente** en el directorio de todas las empresas activas (al menos 3 letras), escriba **Desde** y **Hasta (sin incluir)** y pulse **Crear suplencia**. Valen las mismas reglas de §17.4.
+- **Cambiar fechas** y **Revocar** aparecen en las suplencias que no han terminado. Revocar pide confirmación porque no se puede deshacer.
+- Cuando un administrador crea o revoca una suplencia, el portal avisa por correo a la suplente **y a la titular** (§17.6).
+- La tabla «Qué puede hacer cada rol» de **Roles** todavía no tiene la fila de Suplencias.
+
+### 17.6 Avisos por correo
 
 El portal envía un correo, con la marca de la empresa de quien lo recibe:
 
 - Al **crear** o **revocar** una suplencia, a la **suplente**.
-- Si lo hizo un administrador (o la persona desde otra de sus cuentas, §17.2), también a la **titular**.
-- Cuando la suplente **renuncia**, a la **titular** y a los **administradores del portal** (súper administradores, administradores y los correos de `PORTAL_SUPER_ADMIN_EMAILS`), para que nombren a otra persona.
+- Si lo hizo un administrador (§17.5), también a la **titular**.
+- Cuando la suplente **renuncia**, a la **titular** y a los **administradores del portal** (súper administradores, administradores y los correos de `PORTAL_SUPER_ADMIN_EMAILS`), para que nombren a otra persona. El correo a los administradores lleva a **Administración › Suplencias**.
 
 Cambiar fechas no envía correo. Si un correo falla, la suplencia queda igual y el error queda en el registro del servidor.
 
-### 17.6 Auditoría
+### 17.7 Auditoría
 
 Cada alta, cambio de fechas, revocación y renuncia queda en **Auditoría › Cambios**, a nombre de la cuenta que lo hizo y sobre la cuenta titular (si ya entró alguna vez al portal; si no, sin «Sobre qué»). La línea dice el evento: `delegation.created` (alta), `delegation.updated` (cambio de fechas), `delegation.revoked` (revocación) o `delegation.resigned` (renuncia). **(ver cambios)** muestra la titular (`principal`) y la suplente (`substitute`) con nombre y correo, **Desde**, **Hasta** en hora de Bogotá y el identificador de la suplencia (`delegation`, `dlg_…`), el mismo que las aplicaciones guardan en su propia auditoría. Al cambiar fechas muestra el antes y el después. Para ver las de una persona, búsquela por nombre o correo: aparecen las que hizo y las que son de su cuenta titular.
 

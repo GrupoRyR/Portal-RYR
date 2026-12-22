@@ -39,6 +39,7 @@ use App\Models\Announcement;
 use App\Models\App;
 use App\Models\AppCategory;
 use App\Models\Company;
+use App\Models\Delegation;
 use App\Models\Event;
 use App\Models\ItService;
 use App\Models\MarketInput;
@@ -376,6 +377,14 @@ Route::middleware(['auth', 'role:super_admin|portal_admin|announcements_editor']
         Route::view('/roles', 'admin.roles.index')
             ->can('viewAny', Role::class)
             ->name('roles.index');
+
+        // Suplencias (docs/contrato-suplencias.md §2.1): portal administrators
+        // with a Microsoft identity, never the emergency account
+        // (App\Policies\DelegationPolicy::viewAny). App\Livewire\Admin\DelegationManager
+        // re-authorizes every action through App\Delegations\DelegationActions.
+        Route::view('/suplencias', 'admin.suplencias')
+            ->can('viewAny', Delegation::class)
+            ->name('delegations.index');
 
         // App\Policies\AdminSections::ACTIVITY (Auditoría and Informe de uso):
         // super_admin and portal_admin.
