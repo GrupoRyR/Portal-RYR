@@ -287,7 +287,7 @@ Con una fecha se pierden o se repiten cambios hechos en el mismo segundo, y se d
 
 ### 7.4 Cuentas que salen del directorio
 
-Cuando una cuenta **deja de estar en el directorio sincronizado**, el portal revoca las suplencias activas donde está, como titular o como suplente. Pasa si la cuenta se deshabilita o se borra en Microsoft, si es de invitado, si no tiene correo o si su correo deja de ser de un dominio de alguna empresa del portal. Además, **desactivar una empresa** en el portal revoca las suplencias de las cuentas de esa empresa. La revocación no se deshace: si la cuenta vuelve, hay que crear una suplencia nueva (decisión de Jhon, 2026-12-22). Esas revocaciones llevan `revoked_by: null` y `revoked_via: "directory_sync"`, y salen en el feed.
+Cuando una cuenta **deja de estar en el directorio sincronizado**, el portal revoca las suplencias activas donde está, como titular o como suplente. Pasa si la cuenta se deshabilita o se borra en Microsoft, si es de invitado, si no tiene correo o si su correo deja de ser de un dominio de alguna empresa del portal. Además, **desactivar una empresa** en el portal revoca las suplencias de las cuentas de esa empresa. Todo esto ocurre en la siguiente sincronización del directorio (una vez al día, a las 03:30 de Bogotá), no en el momento del cambio. La revocación no se deshace: si la cuenta vuelve, hay que crear una suplencia nueva (decisión de Jhon, 2026-12-22). Esas revocaciones llevan `revoked_by: null` y `revoked_via: "directory_sync"`, y salen en el feed.
 
 ### 7.5 Cursor vencido: `410`
 
