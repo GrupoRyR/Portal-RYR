@@ -92,13 +92,16 @@ class DelegationNotice extends Notification
     }
 
     /**
-     * $text as literal Markdown: no link, image, emphasis, code, table or
-     * heading, and no list when it starts a line. The mail layout already
-     * escapes HTML (`<`, `>`, `&`), so those stay as they are.
+     * $text as literal Markdown on one line: no link, image, emphasis, code,
+     * table, heading or line break, and no list when it starts a line. The
+     * mail layout already escapes HTML (`<`, `>`, `&`), so those stay as
+     * they are.
      */
     private static function markdown(string $text): string
     {
-        $text = preg_replace('/[\\\\`*_\[\]|~#]/u', '\\\\$0', trim($text)) ?? '';
+        // One line: a line break would start a list, a code block or a <br>.
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        $text = preg_replace('/[\\\\`*_\[\]|~#]/u', '\\\\$0', $text) ?? '';
 
         return preg_replace(['/^([+-])/', '/^(\d+)([.)])/'], ['\\\\$1', '$1\\\\$2'], $text) ?? '';
     }

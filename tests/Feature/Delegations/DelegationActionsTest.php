@@ -428,4 +428,18 @@ class DelegationActionsTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/<h1[^>]*>[^<]*Jhon/', $html);
         $this->assertStringContainsString('# *Jhon* Castro te nombró suplente de Ana [Pagos](https://evil.example) en el portal.', $html);
     }
+
+    public function test_line_breaks_in_a_name_never_start_a_new_markdown_block(): void
+    {
+        $mail = (new DelegationNotice(DelegationNotice::CREATED_FOR_YOU, "Ana\n- x", "Luis\n\n    code", "Jhon  \nCastro", self::at('2026-12-20 00:00'), self::at('2027-01-05 00:00'), $this->derivados, route('delegations.index')))
+            ->toMail(new AnonymousNotifiable);
+
+        $this->assertContains('Jhon Castro nombró a Luis code suplente de tu cuenta Ana - x.', $mail->introLines);
+
+        $html = (string) $mail->render();
+        $this->assertStringContainsString('Jhon Castro nombró a Luis code suplente de tu cuenta Ana - x.', $html);
+        $this->assertStringNotContainsString('<li', $html);
+        $this->assertStringNotContainsString('<pre', $html);
+        $this->assertDoesNotMatchRegularExpression('/Jhon\s*<br/', $html);
+    }
 }

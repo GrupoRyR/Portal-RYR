@@ -63,6 +63,7 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
     - Evidencia: solo documentación; releída contra `DelegationPeople::search()` (`MIN_SEARCH` 3, `MAX_RESULTS` 10, empresas activas) y las dos vistas.
   - [x] S6d. **N2 (baja): nombres como Markdown en los correos.** Ruta: en línea. El proyecto no tenía un ayudante para esto: `DelegationNotice` suma uno privado que escapa la barra invertida, el acento grave, `*`, `_`, `[`, `]`, `|`, `~` y `#`, y un `+`, `-` o `1.` al inicio, solo en el cuerpo (el asunto es texto plano). El HTML ya lo escapa la plantilla (`{{ $line }}`).
     - Evidencia: RED 0/1 en `DelegationActionsTest::test_names_in_the_e_mail_are_never_markdown` (la línea salía sin escapar); GREEN 1/1: el correo renderizado no tiene el enlace, ni `<em>`, ni un `<h1>` con el nombre.
+    - Ronda 2 (verificador independiente, baja): un salto de línea dentro de un nombre abría una lista, un bloque de código o un `<br>`. Ahora todo espacio en blanco (`\s+`, Unicode) se junta en uno antes de escapar. RED 0/1 en `test_line_breaks_in_a_name_never_start_a_new_markdown_block` (la línea salía con los saltos); GREEN 1/1.
 
 ## Criterios de aceptación (tramo 1)
 
