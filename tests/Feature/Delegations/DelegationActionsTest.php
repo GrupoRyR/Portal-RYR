@@ -301,6 +301,31 @@ class DelegationActionsTest extends TestCase
         $this->assertSame(1, Activity::query()->where('event', DelegationActions::UPDATED)->count());
     }
 
+    public function test_an_ended_one_is_not_edited(): void
+    {
+        $delegation = $this->create($this->ana, from: '2026-12-14 10:12', until: '2026-12-16 00:00');
+        $this->travelTo(self::at('2026-12-16 00:00'));
+
+        // Its end is now: neither the principal nor an administrator edits it.
+        $this->assertForbidden(fn () => $this->actions->edit($this->ana, $delegation, $delegation->starts_at, self::at('2026-12-20 00:00')));
+        $this->assertForbidden(fn () => $this->actions->edit($this->admin, $delegation, $delegation->starts_at, self::at('2026-12-20 00:00')));
+        $this->assertSame(0, Activity::query()->where('event', DelegationActions::UPDATED)->count());
+    }
+
+    public function test_an_edit_never_sets_an_end_in_the_past(): void
+    {
+        $delegation = $this->create($this->ana, from: '2026-12-14 10:12', until: '2027-01-05 00:00');
+        $this->travelTo(self::at('2026-12-17 10:12'));
+
+        // The start does not change: the end is checked anyway.
+        $this->assertSame(['El fin no puede estar en el pasado.'], $this->refusal(fn () => $this->actions->edit($this->ana, $delegation, $delegation->starts_at, self::at('2026-12-16 00:00')))['ends_at']);
+        $this->assertSame(['El fin no puede estar en el pasado.'], $this->refusal(fn () => $this->actions->edit($this->admin, $delegation, $delegation->starts_at, self::at('2026-12-17 10:06')))['ends_at']);
+
+        // Shortening a running one to an end still ahead is valid.
+        $edited = $this->actions->edit($this->ana, $delegation, $delegation->starts_at, self::at('2026-12-17 18:00'));
+        $this->assertTrue($edited->ends_at->equalTo(self::at('2026-12-17 18:00')));
+    }
+
     public function test_the_substitute_and_others_do_not_edit_and_a_revoked_one_is_final(): void
     {
         $delegation = $this->create($this->ana);

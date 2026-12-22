@@ -6,6 +6,7 @@ use App\Delegations\Account;
 use App\Delegations\DelegationAccounts;
 use App\Models\Delegation;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 
 /**
  * Who may do what with a delegation (docs/contrato-suplencias.md §2.1):
@@ -54,11 +55,14 @@ class DelegationPolicy
     }
 
     /**
-     * New dates (§2.2): whoever may create it, never on a revoked one.
+     * New dates (§2.2): whoever may create it, never on a revoked one nor
+     * on one whose end already came (0.1.3: an ended one is final too).
      */
     public function update(User $user, Delegation $delegation): bool
     {
-        return ! $delegation->isRevoked() && $this->principalOrAdmin($user, $delegation);
+        return ! $delegation->isRevoked()
+            && CarbonImmutable::now()->lt($delegation->ends_at)
+            && $this->principalOrAdmin($user, $delegation);
     }
 
     /**

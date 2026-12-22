@@ -1,6 +1,6 @@
 # Contrato de integración: suplencias — Portal RYR
 
-> **Versión 0.1.2, aprobada por Jhon (2026-12-22).** En el portal están construidos los datos, la API de lectura y el permiso `delegations:read` (`main` d41347c); la pantalla de §2 todavía no.
+> **Versión 0.1.3, aprobada por Jhon (2026-12-22).** En el portal están construidos los datos, la API de lectura y el permiso `delegations:read` (`main` d41347c); la pantalla de §2 todavía no.
 > Es el acuerdo entre el portal y las apps que necesitan saber quién suple a quién, para que ambos lados se construyan por separado y encajen.
 
 Este documento es para los equipos de las apps que leen las suplencias y para quien implemente la parte del portal. Nace del pedido de Tesorería (`buzon/portal/20261203-tesoreria-011.md` del centro de oficinas) y del diseño de Arquitectura e integración (`investigaciones/20261214-suplencias-portal.md` del centro).
@@ -10,7 +10,7 @@ Lo común con el [contrato de tareas y aprobaciones](contrato-tareas-aprobacione
 | Dato | Valor |
 |---|---|
 | **Identificador** | `portal-suplencias` |
-| **Versión** | 0.1.2 |
+| **Versión** | 0.1.3 |
 | **Estado** | Aprobado (`approved`) |
 | **Dueño** | `portal` |
 | **Consumidores** | `tesoreria` (primer consumidor) |
@@ -62,6 +62,7 @@ Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo d
 
 - **Administrador del portal** quiere decir el administrador (`portal_admin`) y el súper administrador (`super_admin`) del [manual de administración](manual-administracion.md), sección 1.2.
 - **La cuenta de emergencia no puede crear, editar ni revocar**: no tiene `oid` para figurar en `created_by` ni en `revoked_by`.
+- **Una cuenta invitada (B2B) de otra organización tampoco**: no está en el directorio sincronizado (7.4), así que no crea, no edita, no revoca, no renuncia ni usa la pantalla, y no aparece en el buscador de la suplente.
 - Nadie más crea una suplencia: ni el jefe de la persona ni la suplente.
 - Además, el portal revoca solo cuando una de las dos cuentas sale del directorio sincronizado o se desactiva su empresa (7.4).
 
@@ -70,8 +71,10 @@ Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo d
 - Solo se pueden editar `starts_at` y `ends_at`.
 - **Cambiar la suplente no es una edición:** es revocar la suplencia y crear otra. Así un `id` nunca cambia de persona.
 - Una suplencia revocada no se edita: su `status` es final.
+- **Una suplencia cuyo `ends_at` ya pasó (vencida) no se edita**, aunque su `status` siga en `active`.
 - Cada edición recibe un `seq` nuevo y sale en el feed (7.3).
-- Una edición cumple las mismas validaciones de 2.4. La de no empezar en el pasado solo se aplica si la edición cambia `starts_at`: acortar `ends_at` de una suplencia que ya empezó es válido.
+- Una edición cumple las mismas validaciones de 2.4. La de no empezar en el pasado solo se aplica si la edición cambia `starts_at`: acortar `ends_at` de una suplencia que ya empezó es válido, siempre que el nuevo fin siga en el futuro.
+- **Una edición nunca deja `ends_at` en el pasado**, con la misma tolerancia de 5 minutos de 2.4, cambie o no `starts_at`.
 
 ### 2.3 Renuncia de la suplente
 
@@ -85,8 +88,9 @@ El portal rechaza:
 - que la suplente sea la misma cuenta que la titular;
 - que la suplente sea otra cuenta de la misma persona. Para esto el portal sí usa `person_id`, solo para rechazar, nunca para autorizar (contrato de tareas §8, punto 2);
 - que `starts_at` esté en el pasado, con una tolerancia de **5 minutos** (al crear, o al cambiar `starts_at` en una edición);
+- que una edición deje `ends_at` en el pasado, con la misma tolerancia (2.2);
 - que dure más de **90 días** entre `starts_at` y `ends_at`;
-- que la cuenta suplente no esté en el directorio sincronizado. Basta con que tenga cuenta allí, aunque nunca haya entrado al portal;
+- que la cuenta suplente no esté en el directorio sincronizado. Basta con que tenga cuenta allí, aunque nunca haya entrado al portal. Una cuenta invitada (B2B) nunca está (2.1, 7.4);
 - que se cruce en el tiempo con otra suplencia activa de la **misma titular y la misma suplente**.
 
 El portal permite:
@@ -410,5 +414,6 @@ Ninguna por ahora.
 | 0.1.0 | 2026-12-22 | Jhon aprueba el contrato completo («Sí, apruebo»). Pasa de `draft` a `approved`; será `published` cuando el código esté en `main`. |
 | 0.1.1 | 2026-12-22 | PATCH por la revisión del Revisor, aprobado por Jhon («Sí, hazlo»): la consulta en vivo de 8.6 usa la copia solo ante tiempo agotado, error de red, `429` o `5xx`, y un `401`, `403` o `422` bloquea la acción (antes «o falla» podía leerse como fallar abierto); una suplencia revocada no se edita (2.2). |
 | 0.1.2 | 2026-12-22 | PATCH por la nota 3 del Revisor sobre el PR #134, aprobado por Jhon («Sí, documéntalo»): 7.4 dice todo lo que revoca la sincronización (cuenta deshabilitada o borrada, invitada, sin correo, o cuyo correo ya no la lleva a una empresa activa: por dominio en un inquilino con varias empresas, o a la principal del inquilino) y que desactivar una empresa revoca las suplencias de sus cuentas; la revocación no se deshace. El encabezado dice qué ya está construido. |
+| 0.1.3 | 2026-12-22 | PATCH por el hallazgo H1 de la revisión del PR #137, aprobado por Jhon («Sí, bloquéalo»): no se edita una suplencia cuyo fin ya pasó y una edición no acepta un fin en el pasado. Además, por el hallazgo V1 de la misma revisión, 2.1 y 2.4 dicen que una cuenta invitada (B2B) no usa la pantalla ni aparece en el buscador de la suplente. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).

@@ -62,7 +62,7 @@ final class DelegationActions
     {
         Gate::forUser($actor)->authorize('create', [Delegation::class, $principal]);
 
-        self::refuse(self::intervalErrors($startsAt, $endsAt, true)
+        self::refuse(self::intervalErrors($startsAt, $endsAt, checkPastStart: true)
             + self::accountErrors($principal, $substitute)
             + self::directoryErrors($substitute));
 
@@ -78,9 +78,11 @@ final class DelegationActions
     }
 
     /**
-     * New dates only (§2.2). The rule against the past applies only when
-     * `starts_at` changes: shortening one that already started is valid.
-     * Returns null when nothing changed.
+     * New dates only (§2.2). The rule against a start in the past applies
+     * only when `starts_at` changes: shortening one that already started is
+     * valid. The new end is never in the past, whatever the start (0.1.3);
+     * the policy already refused one whose end came. Returns null when
+     * nothing changed.
      *
      * @throws ValidationException
      */
@@ -90,7 +92,7 @@ final class DelegationActions
 
         $startChanged = UtcDateTime::toStorage($startsAt) !== UtcDateTime::toStorage($delegation->starts_at);
 
-        self::refuse(self::intervalErrors($startsAt, $endsAt, $startChanged)
+        self::refuse(self::intervalErrors($startsAt, $endsAt, checkPastStart: $startChanged, checkPastEnd: true)
             + self::accountErrors($delegation->principal(), $delegation->substitute())
             + self::directoryErrors($delegation->substitute()));
 
@@ -192,17 +194,23 @@ final class DelegationActions
     }
 
     /**
+     * Both past rules use the tolerance of §2.4. On create a start in the
+     * past already covers an end in the past.
+     *
      * @return array<string, string>
      */
-    private static function intervalErrors(CarbonImmutable $startsAt, CarbonImmutable $endsAt, bool $checkPast): array
+    private static function intervalErrors(CarbonImmutable $startsAt, CarbonImmutable $endsAt, bool $checkPastStart, bool $checkPastEnd = false): array
     {
         $errors = [];
+        $earliest = CarbonImmutable::now()->subMinutes(self::PAST_TOLERANCE_MINUTES);
 
-        if ($checkPast && $startsAt->lt(CarbonImmutable::now()->subMinutes(self::PAST_TOLERANCE_MINUTES))) {
+        if ($checkPastStart && $startsAt->lt($earliest)) {
             $errors['starts_at'] = 'El inicio no puede estar en el pasado.';
         }
 
-        if ($endsAt->lte($startsAt)) {
+        if ($checkPastEnd && $endsAt->lt($earliest)) {
+            $errors['ends_at'] = 'El fin no puede estar en el pasado.';
+        } elseif ($endsAt->lte($startsAt)) {
             $errors['ends_at'] = 'El fin debe ser después del inicio.';
         } elseif ($startsAt->addDays(self::MAX_DAYS)->lt($endsAt)) {
             $errors['ends_at'] = 'Una suplencia dura como máximo '.self::MAX_DAYS.' días.';

@@ -246,6 +246,34 @@ class MyDelegationsPageTest extends TestCase
         $this->actingAs($this->luis)->put(route('delegations.update', $delegation), ['starts_at' => '2026-12-20T00:00', 'ends_at' => '2026-12-22T00:00'])->assertForbidden();
     }
 
+    public function test_an_ended_one_offers_no_new_dates_and_refuses_them(): void
+    {
+        $delegation = $this->delegate($this->ana, $this->ana, self::account($this->luis), '2026-12-14 10:12', '2026-12-16 00:00');
+        $this->travelTo(self::at('2026-12-16 08:00'));
+
+        $this->actingAs($this->ana)->get(route('delegations.index'))
+            ->assertOk()
+            ->assertSeeInOrder(['Te suplen', 'Luis Mora', 'Vencida'])
+            ->assertDontSee(route('delegations.edit', $delegation));
+
+        $this->actingAs($this->ana)->get(route('delegations.edit', $delegation))->assertForbidden();
+        $this->actingAs($this->ana)->put(route('delegations.update', $delegation), ['starts_at' => '2026-12-14T10:12', 'ends_at' => '2026-12-20T00:00'])->assertForbidden();
+
+        $this->assertSame('2026-12-16 05:00:00', $delegation->fresh()->getRawOriginal('ends_at'));
+    }
+
+    public function test_new_dates_never_end_in_the_past(): void
+    {
+        $delegation = $this->delegate($this->ana, $this->ana, self::account($this->luis), '2026-12-14 10:12', '2027-01-05 00:00');
+        $this->travelTo(self::at('2026-12-17 10:12'));
+
+        $this->actingAs($this->ana)
+            ->from(route('delegations.edit', $delegation))
+            ->put(route('delegations.update', $delegation), ['starts_at' => '2026-12-14T10:12', 'ends_at' => '2026-12-16T00:00'])
+            ->assertRedirect(route('delegations.edit', $delegation))
+            ->assertSessionHasErrors(['ends_at' => 'El fin no puede estar en el pasado.']);
+    }
+
     public function test_the_principal_revokes_after_a_confirmation(): void
     {
         $delegation = $this->delegate($this->ana, $this->ana, self::account($this->luis));

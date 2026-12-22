@@ -1119,7 +1119,7 @@ Cada lista muestra las 50 más recientes.
 
 ### 17.3 Cambiar fechas, revocar y renunciar
 
-- **Cambiar fechas:** solo se cambian el inicio y el fin. Para cambiar la suplente, revoque la suplencia y cree otra. Si cambia el inicio, no puede quedar en el pasado; acortar una suplencia que ya empezó sí se puede. Una suplencia revocada no se cambia.
+- **Cambiar fechas:** solo se cambian el inicio y el fin. Para cambiar la suplente, revoque la suplencia y cree otra. Si cambia el inicio, no puede quedar en el pasado; acortar una suplencia que ya empezó sí se puede, si el nuevo fin sigue en el futuro. El fin nunca puede quedar en el pasado. Una suplencia revocada o vencida no se cambia («Acceso denegado»).
 - **Revocar** (la titular o un administrador) y **Renunciar** (la suplente) piden confirmación, porque **no se pueden deshacer**: si hace falta otra vez, se crea una suplencia nueva.
 
 ### 17.4 Lo que el portal rechaza
@@ -1129,6 +1129,7 @@ Cada lista muestra las 50 más recientes.
 | «La suplente no puede ser la misma cuenta titular.» | Nadie se suple a sí mismo. |
 | «La suplente es otra cuenta de la misma persona titular: elige a otra persona.» | Las cuentas vinculadas de una persona (§8) no se suplen entre ellas. |
 | «El inicio no puede estar en el pasado.» | El inicio puede ser ahora (con 5 minutos de tolerancia) o más adelante. Al cambiar fechas, solo cuenta si cambia el inicio. |
+| «El fin no puede estar en el pasado.» | Al cambiar fechas, el fin debe ser ahora (con 5 minutos de tolerancia) o más adelante, aunque el inicio no cambie. |
 | «Una suplencia dura como máximo 90 días.» | Entre el inicio y el fin hay más de 90 días. |
 | «La suplente no está en el directorio de ninguna empresa activa del portal.» o «Esa persona ya no está en el directorio. Búscala de nuevo.» | La persona salió del directorio de Microsoft, o su empresa se desactivó en el portal. |
 | «Ya hay una suplencia activa de … para … que se cruza con esas fechas: del … al ….» | La misma titular ya tiene a la misma suplente en esas fechas. Dos suplentes distintas a la vez sí se permiten. |

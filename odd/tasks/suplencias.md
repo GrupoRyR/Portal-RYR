@@ -1,6 +1,6 @@
 # Suplencias
 
-Lado del portal del contrato aprobado `portal-suplencias` 0.1.2: [`docs/contrato-suplencias.md`](../../docs/contrato-suplencias.md). El contrato es la especificación; este documento no lo cambia. Lo que haya que interpretar queda abajo en «Interpretaciones y preguntas».
+Lado del portal del contrato aprobado `portal-suplencias` 0.1.3: [`docs/contrato-suplencias.md`](../../docs/contrato-suplencias.md). El contrato es la especificación; este documento no lo cambia. Lo que haya que interpretar queda abajo en «Interpretaciones y preguntas».
 
 ## Objetivo
 
@@ -54,6 +54,12 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
     - Evidencia: **sin RED limpio**: `AdminDelegationsTest` se escribió antes que el componente, pero no se corrió antes de escribirlo. GREEN 6/6 (una aserción de orden corregida en la primera corrida); `tests/Feature/Delegations` 114 pasan y 4 omitidas (MariaDB); `tests/Feature/Admin` en verde.
   - [x] S5e. **Sin autorización por la persona.** Ruta: en línea. La primera suite completa (4075 pruebas: 4061 pasan, 2 fallan, 12 omitidas) mostró que `PersonNeverAuthorizesTest` rechaza `LinkedAccounts` en `DelegationAccounts` (crear para otra cuenta de la persona, §2.6) y `person_id` en `DelegationActions` (rechazo de la misma persona, §2.4). Se quitó la creación para cuentas vinculadas y el rechazo pasó a `SamePerson`. Queda roja una prueba: ver «Pendiente».
 
+- [ ] S6. **Hallazgos de la revisión del PR #137** (2026-12-22, revisión de código y de seguridad). Rama `feat/suplencias-pantalla` desde `b939ef4`.
+  - [x] S6a. **V1 (seguridad, media): sin cuentas invitadas.** Ruta: delegada (escritor). `DelegationAccounts::of()` devuelve `null` para `is_guest === true` (como `DirectoryEntry::companyIdFor()`): una invitada B2B no abre `/suplencias`, no busca en el directorio de todas las empresas ni crea. `GET /suplencias` (la página que lleva el buscador) pasa a `throttle:60,1`. Manual §17.1.
+    - Evidencia: RED 0/2 en `MyDelegationsPageTest` (la invitada recibía `200`; la ruta no tenía `throttle`); GREEN 2/2; `--filter=Delegation` 149 pasan y 4 omitidas (MariaDB). Commit `d7e6db9`.
+  - [x] S6b. **H1 (decisión de Jhon, «Sí, bloquéalo»): vencida no se edita y el fin nunca queda en el pasado.** Ruta: delegada (escritor). `DelegationPolicy::update` rechaza una suplencia cuyo `ends_at` ya llegó (además de la revocada); `DelegationActions::edit` rechaza un `ends_at` nuevo anterior a ahora menos `PAST_TOLERANCE_MINUTES`, cambie o no `starts_at` («El fin no puede estar en el pasado.»); acortar una en curso a un fin futuro sigue valiendo. Las dos pantallas ya escondían «Cambiar fechas» en las vencidas (interpretación 16); una prueba lo fija. Contrato 0.1.3 (§2.1, §2.2, §2.4, §15) y manual §17.3 y §17.4.
+    - Evidencia: RED 0/4 (`DelegationActionsTest`: vencida editable y fin pasado aceptado; `MyDelegationsPageTest`: `GET`/`PUT` de una vencida daban `200`/`302` y el fin pasado no daba error); GREEN 4/4; `--filter=Delegation` 153 pasan y 4 omitidas.
+
 ## Criterios de aceptación (tramo 1)
 
 - Solo un token con `delegations:read`, no revocado y desde una IP permitida lee las suplencias; sin el permiso responde `403`.
@@ -67,7 +73,8 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
 ## Criterios de aceptación (tramo 2)
 
 - Crean, cambian fechas y revocan solo la cuenta titular y un administrador del portal (`portal_admin`, `super_admin`) con identidad de Microsoft; la suplente solo renuncia (`revoked_by` = suplente, `revoked_via: "portal"`); la cuenta de emergencia y una cuenta sin `azure_oid`/`tenant_id` reciben `403`. Lo impone `DelegationPolicy` en el servidor, en cada acción.
-- Solo se editan `starts_at` y `ends_at`; una revocada no se edita; la regla del pasado solo aplica si cambia `starts_at`.
+- Solo se editan `starts_at` y `ends_at`; una revocada o vencida no se edita (0.1.3); la regla del inicio en el pasado solo aplica si cambia `starts_at`; el fin nuevo nunca queda en el pasado (5 minutos de tolerancia).
+- Una cuenta invitada (B2B) recibe `403` en toda la pantalla, también en el buscador.
 - Se rechazan: la misma cuenta, otra cuenta de la misma persona (`person_id` solo para rechazar), inicio en el pasado (5 minutos de tolerancia), más de 90 días, suplente fuera del directorio de una empresa activa (lectura simple antes de la transacción) y un cruce con otra activa de la misma titular y la misma suplente (dentro de `DelegationWriter`, después del bloqueo del contador).
 - Los formularios reciben la hora de Bogotá y el escritor guarda UTC.
 - Avisos por correo (§2.5): a la suplente al crear y revocar; a la titular si lo hizo otra cuenta; a la titular y a los administradores en una renuncia.
@@ -119,7 +126,7 @@ Tramo 2:
 13. **Administradores avisados en una renuncia:** usuarios con `super_admin` o `portal_admin` más los correos de `PORTAL_SUPER_ADMIN_EMAILS` que aún no son cuentas, como `CompanyAdminNotifier`.
 14. **Canal de los avisos: correo** (Microsoft Graph, `Notification::route('mail', …)`), con la marca de la empresa de quien lo recibe. Es el único canal del portal que llega a una suplente que está en el directorio pero nunca entró (el aviso al celular necesita una suscripción y la campana del inicio se calcula, no guarda avisos). Cambiar fechas no envía correo: el contrato no lo pide.
 15. **Revocar una revocada** no es un `403`: no cambia nada, no audita ni avisa, y la pantalla dice «ya estaba revocada».
-16. **Botones solo en las que no han terminado.** El contrato deja editar una activa ya vencida, y el servicio lo permite; la pantalla no ofrece botones en las vencidas porque no cambian nada para las apps.
+16. **Botones solo en las que no han terminado.** La pantalla no ofrece botones en las vencidas porque no cambian nada para las apps. Desde 0.1.3 (H1) el contrato tampoco deja editarlas y `DelegationPolicy::update` lo impone en el servidor; revocar una vencida sigue permitido en el servicio, sin botón.
 17. **Auditoría.** `subject_id` de `activity_log` es numérico y el `id` de una suplencia es texto, así que el sujeto es la cuenta titular en el portal (si existe) y el `id` va en las propiedades (`delegation`). `App\Audit\AuditPresenter` no está en la superficie de este tramo: Auditoría muestra el evento crudo (`delegation.created · Ana Pérez`) y las etiquetas `principal`, `substitute` y `delegation`. Ver «Pendiente» abajo.
 18. **Errores de la pantalla en español**, a diferencia de la API.
 
@@ -132,6 +139,10 @@ Tramo 2:
 - «Crear también para mis otras cuentas» (§2.6), una fila por cuenta.
 - Avisos de §2.5 y Auditoría de cada alta, edición, revocación y renuncia.
 
+## Impacto
+
+- **0.1.3 (2026-12-22, PATCH):** contrato `portal-suplencias` 0.1.2 → 0.1.3 por H1 (no se edita una vencida; una edición no acepta un fin en el pasado) y la aclaración de V1 (una cuenta invitada no usa la pantalla ni aparece en el buscador). Solo cambia la pantalla del portal: la API de lectura (`/api/v1/delegations/active` y `/changes`) no cambia, ni sus campos ni sus códigos. El consumidor `tesoreria` solo lee, así que no tiene nada que cambiar.
+
 ## Progreso
 
 - 2026-12-22: plan creado. Espejo en Engram: `odd/suplencias/tasks`.
@@ -142,3 +153,4 @@ Tramo 2:
 - Suite completa: 4081 pruebas, 4068 pasan, 1 falla, 12 omitidas, 23761 aserciones. La que falla es `PersonNeverAuthorizesTest` para `app/Delegations/SamePerson.php` («Pendiente» 1). `vendor/bin/pint --test`: limpio. `npm run build`: solo cambió `public/build` por `.pb-2`, ya incluido en el commit de assets. S5 queda abierta hasta resolver «Pendiente».
 - 2026-12-22, seguimiento autorizado por el coordinador («Pendiente» 1 a 3): `41836d2` (`SamePerson` en `ALLOWED` de `PersonNeverAuthorizesTest`; releído: su respuesta solo la usa `DelegationActions` para rechazar), `d04a1c8` (verbos y etiquetas en español en `AuditPresenter`; RED 0/2 y GREEN 2/2 en `DelegationAuditTest`; manual §17.7), `4089ab7` (fila «Suplencias» en `RoleMatrix`; `RoleMatrixTest` revisa cada celda con cuentas de Microsoft y aparte la cuenta de emergencia). «Pendiente» 4 (§2.6) sigue fuera.
 - Suite completa: 4084 pruebas, 4072 pasan, 0 fallan, 12 omitidas, 23779 aserciones. `vendor/bin/pint --test`: limpio.
+- 2026-12-22, hallazgos de la revisión del PR #137 (S6): V1 en `d7e6db9`; H1 y contrato 0.1.3 en el commit siguiente.
