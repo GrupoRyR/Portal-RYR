@@ -35,10 +35,14 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
 
 ## Tareas
 
-- [ ] S1. **Modelo y escritura.** Ruta: delegada (escritor). Migración `delegations` (id `dlg_` + ULID, titular, suplente, `starts_at`, `ends_at`, `status`, `created_by`, `created_at`, `revoked_at`, `revoked_by`, `revoked_via`, `seq`) y fila contadora `delegation_sequence` (`last_seq`, `purged_through`). Modelo `Delegation`, valor `Account` y servicio `DelegationWriter` (crear, editar, revocar por el portal, revocar por el directorio). Pruebas: `seq` creciente en cada alta, edición y revocación; el bloqueo es la primera consulta de cada transacción y compila a `for update` en MySQL; UTC guardado; revocada no se edita.
-- [ ] S2. **Bajas del directorio.** Ruta: delegada (escritor). `DirectorySync` revoca, dentro de la misma transacción del inquilino, las suplencias activas donde la cuenta quitada es titular o suplente, con `revoked_by: null` y `revoked_via: "directory_sync"`. También cuando se quita un inquilino entero porque su empresa se desactivó. Pruebas con Graph falso.
-- [ ] S3. **Permiso `delegations:read`.** Ruta: delegada (escritor). En `Integration::ABILITIES`; darlo pide confirmar con Microsoft (10 minutos) como `work:write`; la cuenta de emergencia no puede; convive con `work:write`. Documentación en `docs/api.md` §1 y `docs/manual-administracion.md` §1.3 y §2.7.
-- [ ] S4. **Lecturas de la API.** Ruta: delegada (escritor). `GET /api/v1/delegations/active` (§6) y `GET /api/v1/delegations/changes` (§7) con sus parámetros, formas, códigos (`200`, `401`, `403`, `410` con `code: cursor_expired`, `422`), intervalo `[starts_at, ends_at)`, sin cadenas, hora de Bogotá. Documentación en `docs/api.md` (§4 campo `code`, sección nueva de suplencias).
+- [x] S1. **Modelo y escritura.** Ruta: delegada (escritor). Migración `delegations` (id `dlg_` + ULID, titular, suplente, `starts_at`, `ends_at`, `status`, `created_by`, `created_at`, `revoked_at`, `revoked_by`, `revoked_via`, `seq`) y fila contadora `delegation_sequence` (`last_seq`, `purged_through`). Modelo `Delegation`, valor `Account` y servicio `DelegationWriter` (crear, editar, revocar por el portal, revocar por el directorio). Pruebas: `seq` creciente en cada alta, edición y revocación; el bloqueo es la primera consulta de cada transacción y compila a `for update` en MySQL; UTC guardado; revocada no se edita.
+  - Evidencia: RED 0/20 (`App\Delegations\Account` y la migración no existían); GREEN 20/20 en `tests/Feature/Delegations` + `tests/Unit/Delegations`. Una edición o revocación que no cambia nada se deshace y no gasta `seq`. Commit `ce346c2`.
+- [x] S2. **Bajas del directorio.** Ruta: delegada (escritor). `DirectorySync` revoca, dentro de la misma transacción del inquilino, las suplencias activas donde la cuenta quitada es titular o suplente, con `revoked_by: null` y `revoked_via: "directory_sync"`. También cuando se quita un inquilino entero porque su empresa se desactivó. Pruebas con Graph falso.
+  - Evidencia: RED 2/4 (cuenta deshabilitada y empresa desactivada no revocaban); GREEN 4/4 en `DirectorySyncRevocationTest`; `tests/Feature/Directory` y `tests/Feature/Console` siguen en verde (187 pruebas, 1 omitida que ya existía). Commit `4916b1d`.
+- [x] S3. **Permiso `delegations:read`.** Ruta: delegada (escritor). En `Integration::ABILITIES`; darlo pide confirmar con Microsoft (10 minutos) como `work:write`; la cuenta de emergencia no puede; convive con `work:write`. Documentación en `docs/api.md` §1 y `docs/manual-administracion.md` §1.3 y §2.7.
+  - Evidencia: RED 0/7 (`Integration::DELEGATIONS_READ` no existía); GREEN 7/7 en `DelegationsReadPermissionTest`; `IntegrationsPageTest` e `IntegrationSigningSecretTest` sin cambios y en verde (66 pruebas con las nuevas). Commit `f62ec17`.
+- [x] S4. **Lecturas de la API.** Ruta: delegada (escritor). `GET /api/v1/delegations/active` (§6) y `GET /api/v1/delegations/changes` (§7) con sus parámetros, formas, códigos (`200`, `401`, `403`, `410` con `code: cursor_expired`, `422`), intervalo `[starts_at, ends_at)`, sin cadenas, hora de Bogotá. Documentación en `docs/api.md` (§4 campo `code`, sección nueva de suplencias).
+  - Evidencia: las pruebas se escribieron antes, pero la primera corrida ya tenía el código: 32/52 y 20 en error porque `DelegationChangesRequest::after()` chocaba con el gancho `after()` de `FormRequest` (se renombró a `cursor()`). No hubo RED limpio sin código. GREEN 52/52 en `DelegationsApiTest`. Commit `06f9032`.
 - [ ] S5. **Pantalla del portal** (tramo 2). Crear, editar, revocar y renunciar con las reglas de §2.1 a §2.6.
 
 ## Criterios de aceptación (tramo 1)
@@ -68,8 +72,29 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
 
 ## Interpretaciones y preguntas
 
-(Se completa durante la implementación.)
+Decisiones tomadas donde el contrato no dice el detalle. Ninguna cambia el contrato; cualquiera se puede revisar.
+
+1. **`after` es obligatorio** en `changes`: sin él responde `422`. El contrato dice «primera carga: `after=0`» pero no da un valor por defecto.
+2. **Cuándo responde `410`.** La fila contadora guarda `purged_through` (0 en 0.1.x, porque no se purga). Responde `410` solo si `0 < after < purged_through`. `after=0` siempre funciona, porque es la recarga que el contrato pide tras un `410` (§7.5); si también diera `410`, la app quedaría en un ciclo.
+3. **Qué revoca la sincronización.** Todas las filas con `status: active` de la cuenta dada de baja, también las que ya vencieron por fecha (el contrato dice «las suplencias activas», y «vencida» no es un estado). También cuenta como baja que la empresa de esa cuenta se desactive: sus personas salen del directorio.
+4. **Sin cambios, sin `seq`.** Editar con las mismas fechas, o revocar una ya revocada, no cambia nada ni gasta un `seq`.
+5. **Orden de `active`:** por `seq`. El contrato no fija un orden.
+6. **Hora de las respuestas:** siempre `America/Bogota` (lo fija el contrato), no `config('app.timezone')`. Las suplencias se guardan en UTC, a diferencia del resto del portal, que guarda la hora de Bogotá.
+7. **Precisión:** los instantes se guardan al segundo. `at` admite fracciones de segundo y se compara bien con el intervalo semiabierto.
+8. **Mensajes de error** en inglés, como el resto de la API; `errors` nombra el parámetro.
+9. **Reglas de la pantalla** (§2.1 quién puede, §2.4 validaciones) quedan para el tramo 2. El servicio de escritura solo impone lo que vale para todos: dos cuentas distintas, intervalo no vacío y que una revocada es final.
+
+## Plan del tramo 2 (S5)
+
+- Rama nueva desde la punta de `feat/suplencias`.
+- Pantalla «Suplencias» para la persona (las suyas como titular y como suplente) y vista de administrador (`portal_admin` y `super_admin`). Cumple `marca-ryr`.
+- Permisos de §2.1: crea, edita y revoca la titular o un administrador; la suplente solo renuncia; la cuenta de emergencia no puede nada (403).
+- Validaciones de §2.4: no la misma cuenta ni otra cuenta de la misma persona (`person_id` solo para rechazar), inicio no en el pasado con 5 minutos de tolerancia (en una edición, solo si cambia `starts_at`), 90 días como máximo, suplente en `directory_entries`, sin cruce con otra activa de la misma titular y la misma suplente. El cruce se comprueba dentro de `DelegationWriter`, después del bloqueo del contador, para que dos altas simultáneas no se crucen.
+- «Crear también para mis otras cuentas» (§2.6), una fila por cuenta.
+- Avisos de §2.5 y Auditoría de cada alta, edición, revocación y renuncia.
 
 ## Progreso
 
 - 2026-12-22: plan creado. Espejo en Engram: `odd/suplencias/tasks`.
+- 2026-12-22: tramo 1 (S1 a S4) terminado en `feat/suplencias`. Commits `a3febd4` (plan), `ce346c2`, `4916b1d`, `f62ec17`, `06f9032`. Unas 2.385 líneas: 991 de código, 1.235 de pruebas y 159 de documentación. Pasa de las ~400 por las pruebas de cada regla del contrato; no se partió más para no separar cada regla de sus pruebas.
+- Suite completa: 4026 pruebas, 4018 pasan y 8 omitidas (ninguna de las nuevas), 23520 aserciones. `vendor/bin/pint --test`: limpio. Nombres de índices: 22, 27 y 28 caracteres (`DelegationsSchemaTest` compila la migración para MySQL y comprueba ≤ 64).
