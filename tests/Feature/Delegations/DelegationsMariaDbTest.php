@@ -5,6 +5,7 @@ namespace Tests\Feature\Delegations;
 use App\Delegations\Account;
 use App\Delegations\DelegationSequence;
 use App\Delegations\DelegationWriter;
+use App\Delegations\OverlappingDelegation;
 use App\Directory\DirectorySync;
 use App\Models\Company;
 use App\Models\Delegation;
@@ -12,6 +13,7 @@ use App\Models\DirectoryEntry;
 use App\Models\Integration;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -336,5 +338,63 @@ class DelegationsMariaDbTest extends TestCase
         // A second run removes nobody: no seq is spent.
         $this->app->make(DirectorySync::class)->run();
         $this->assertSame($lastSeq + 2, DelegationSequence::current());
+    }
+
+    /**
+     * Contract §2.4: two overlapping delegations of one pair are refused.
+     * DelegationWriter reads the overlap after the counter lock, so a second
+     * connection that writes the same pair while the first one has not
+     * committed waits on that lock (here it gives up after one second)
+     * instead of reading a table without the first row. Once the first
+     * commits, the second sees the row and is refused; no `seq` is spent.
+     */
+    public function test_an_overlap_of_the_same_pair_waits_on_the_counter_lock(): void
+    {
+        $second = self::CONNECTION.'_second';
+        config(['database.connections.'.$second => config('database.connections.'.self::CONNECTION)]);
+        DB::connection($second)->statement('SET SESSION innodb_lock_wait_timeout = 1');
+
+        $this->db->beginTransaction();
+
+        try {
+            $first = $this->delegate($this->ana, $this->luis);
+
+            DB::setDefaultConnection($second);
+
+            try {
+                $this->delegate($this->ana, $this->luis, '2026-12-22 00:00', '2026-12-30 00:00');
+                $this->fail('The second write should wait on the counter lock.');
+            } catch (QueryException $waited) {
+                // 1205: Lock wait timeout exceeded.
+                $this->assertSame(1205, $waited->errorInfo[1] ?? null, $waited->getMessage());
+            } finally {
+                DB::setDefaultConnection(self::CONNECTION);
+            }
+
+            $this->db->commit();
+        } finally {
+            if ($this->db->transactionLevel() > 0) {
+                $this->db->rollBack();
+            }
+        }
+
+        DB::setDefaultConnection($second);
+
+        try {
+            $this->delegate($this->ana, $this->luis, '2026-12-22 00:00', '2026-12-30 00:00');
+            $this->fail('The overlap should be refused once the first write is committed.');
+        } catch (OverlappingDelegation $refused) {
+            $this->assertSame($first->id, $refused->existing->id);
+        } finally {
+            DB::setDefaultConnection(self::CONNECTION);
+            DB::purge($second);
+        }
+
+        $this->assertSame(1, $this->lastSeq());
+        $this->assertSame(1, Delegation::query()->count());
+
+        // Back to back is not an overlap (§5.3).
+        $next = $this->delegate($this->ana, $this->luis, '2027-01-05 00:00', '2027-01-10 00:00');
+        $this->assertSame(2, $next->seq);
     }
 }

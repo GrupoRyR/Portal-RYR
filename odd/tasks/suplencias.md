@@ -1,6 +1,6 @@
 # Suplencias
 
-Lado del portal del contrato aprobado `portal-suplencias` 0.1.1: [`docs/contrato-suplencias.md`](../../docs/contrato-suplencias.md). El contrato es la especificación; este documento no lo cambia. Lo que haya que interpretar queda abajo en «Interpretaciones y preguntas».
+Lado del portal del contrato aprobado `portal-suplencias` 0.1.2: [`docs/contrato-suplencias.md`](../../docs/contrato-suplencias.md). El contrato es la especificación; este documento no lo cambia. Lo que haya que interpretar queda abajo en «Interpretaciones y preguntas».
 
 ## Objetivo
 
@@ -43,7 +43,12 @@ Que el portal guarde las suplencias (quién reemplaza a quién y entre qué fech
   - Evidencia: RED 0/7 (`Integration::DELEGATIONS_READ` no existía); GREEN 7/7 en `DelegationsReadPermissionTest`; `IntegrationsPageTest` e `IntegrationSigningSecretTest` sin cambios y en verde (66 pruebas con las nuevas). Commit `f62ec17`.
 - [x] S4. **Lecturas de la API.** Ruta: delegada (escritor). `GET /api/v1/delegations/active` (§6) y `GET /api/v1/delegations/changes` (§7) con sus parámetros, formas, códigos (`200`, `401`, `403`, `410` con `code: cursor_expired`, `422`), intervalo `[starts_at, ends_at)`, sin cadenas, hora de Bogotá. Documentación en `docs/api.md` (§4 campo `code`, sección nueva de suplencias).
   - Evidencia: las pruebas se escribieron antes, pero la primera corrida ya tenía el código: 32/52 y 20 en error porque `DelegationChangesRequest::after()` chocaba con el gancho `after()` de `FormRequest` (se renombró a `cursor()`). No hubo RED limpio sin código. GREEN 52/52 en `DelegationsApiTest`. Commit `06f9032`.
-- [ ] S5. **Pantalla del portal** (tramo 2). Crear, editar, revocar y renunciar con las reglas de §2.1 a §2.6.
+- [ ] S5. **Pantalla del portal** (tramo 2, rama `feat/suplencias-pantalla` desde `origin/main` 61825c2). Crear, editar, revocar y renunciar con las reglas de §2.1 a §2.6.
+  - [x] S5a. **Sin cruces bajo el bloqueo.** Ruta: en línea. `DelegationWriter` rechaza (`OverlappingDelegation`) un alta o una edición que se cruza con otra suplencia activa de la misma titular y la misma suplente, leyendo después del bloqueo del contador; prueba en MariaDB con una segunda conexión que espera ese bloqueo.
+    - Evidencia: RED 3/5 en `DelegationOverlapTest` (no había comprobación; la quinta es una guarda que ya pasaba); GREEN 5/5, y `tests/Feature/Delegations` + `tests/Unit/Delegations` 88 pasan y 3 omitidas (MariaDB). La prueba nueva de `DelegationsMariaDbTest` no corre en esta máquina (no hay MariaDB): la corre el trabajo `mysql` de CI.
+  - [ ] S5b. **Reglas de la pantalla, permisos, Auditoría y avisos.** Ruta: en línea. Política `DelegationPolicy` (§2.1), servicio `DelegationActions` con las validaciones de §2.4, Auditoría de cada acción y avisos por correo (§2.5).
+  - [ ] S5c. **«Mis suplencias».** Ruta: en línea. Página de la persona: las suyas como titular y como suplente, crear (también para sus otras cuentas, §2.6), cambiar fechas, revocar y renunciar. Sección en el manual.
+  - [ ] S5d. **Administración › Suplencias.** Ruta: en línea. Vista de administrador para ver, crear, cambiar fechas y revocar las de cualquiera. Sección en el manual de administración.
 
 ## Criterios de aceptación (tramo 1)
 
