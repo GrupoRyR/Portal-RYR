@@ -29,7 +29,8 @@ use Illuminate\Validation\ValidationException;
  * Plain HTML forms, no Livewire or Alpine: the page works without
  * JavaScript. Every rule lives in App\Delegations\DelegationActions, which
  * authorizes each action against App\Policies\DelegationPolicy again; the
- * emergency account and accounts without a Microsoft identity get a 403.
+ * emergency account, guests (B2B) and accounts without a Microsoft identity
+ * get a 403.
  */
 class DelegationController extends Controller
 {

@@ -182,9 +182,13 @@ Route::middleware('auth')->group(function () {
     // «Mis suplencias» (docs/contrato-suplencias.md §2,
     // App\Http\Controllers\Account\DelegationController): the account's
     // delegations as principal and as substitute. Revoking and resigning
-    // are a confirmation page, then a POST. A 403 for the emergency account
-    // and accounts without a Microsoft identity (App\Policies\DelegationPolicy).
-    Route::get('/suplencias', [DelegationController::class, 'index'])->name('delegations.index');
+    // are a confirmation page, then a POST. A 403 for the emergency account,
+    // guests (B2B) and accounts without a Microsoft identity
+    // (App\Policies\DelegationPolicy).
+    // The page holds the directory search of every company (§2.4): throttled.
+    Route::get('/suplencias', [DelegationController::class, 'index'])
+        ->middleware('throttle:60,1')
+        ->name('delegations.index');
     Route::middleware('throttle:20,1')->group(function () {
         $delegation = 'dlg_[0-9A-HJKMNP-TV-Z]{26}';
 

@@ -11,8 +11,9 @@ use App\Models\User;
  * Who may do what with a delegation (docs/contrato-suplencias.md §2.1):
  * the principal account and a portal administrator (`portal_admin`,
  * `super_admin`) create, edit and revoke; the substitute account only
- * resigns. The emergency account and an account without a Microsoft
- * identity can do none of it (DelegationAccounts::of()). Nobody else: not
+ * resigns. The emergency account, a guest (B2B) of another organization and
+ * an account without a Microsoft identity can do none of it
+ * (DelegationAccounts::of()). Nobody else: not
  * the person's manager, not the substitute creating one.
  *
  * App\Delegations\DelegationActions checks every action here again, so a

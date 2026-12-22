@@ -106,6 +106,29 @@ class MyDelegationsPageTest extends TestCase
         $this->assertSame(0, Delegation::query()->count());
     }
 
+    public function test_guest_accounts_of_another_organization_are_forbidden(): void
+    {
+        // A B2B guest signs in with Microsoft but is not in the directory.
+        $guest = User::factory()->microsoft($this->segurex)->create(['is_guest' => true]);
+
+        $this->actingAs($guest)->get(route('delegations.index'))->assertForbidden();
+        $this->actingAs($guest)->get(route('delegations.index', ['buscar' => 'marta']))
+            ->assertForbidden()
+            ->assertDontSee('Marta Ríos');
+        $this->actingAs($guest)->post(route('delegations.store'), [
+            'substitute' => $this->luisEntry->id,
+            'starts_at' => '2026-12-20T00:00',
+            'ends_at' => '2027-01-05T00:00',
+        ])->assertForbidden();
+
+        $this->assertSame(0, Delegation::query()->count());
+    }
+
+    public function test_the_page_and_its_directory_search_are_throttled(): void
+    {
+        $this->assertContains('throttle:60,1', app('router')->getRoutes()->getByName('delegations.index')->gatherMiddleware());
+    }
+
     public function test_the_account_menu_links_here_for_microsoft_accounts(): void
     {
         $this->actingAs($this->ana)->get(route('people.index'))

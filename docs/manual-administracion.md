@@ -1100,7 +1100,7 @@ Una **suplencia** dice que, entre dos fechas, una cuenta (la **suplente**) reemp
 | Renunciar | La **cuenta suplente**, sobre una suplencia donde ella es la suplente. |
 
 - Nadie más: ni el jefe de la persona ni la suplente crean una suplencia.
-- **La cuenta de emergencia no puede** crear, cambiar, revocar ni renunciar («Acceso denegado»): no tiene cuenta de Microsoft para quedar registrada. Tampoco una cuenta sin identidad de Microsoft.
+- **La cuenta de emergencia no puede** crear, cambiar, revocar ni renunciar («Acceso denegado»): no tiene cuenta de Microsoft para quedar registrada. Tampoco una cuenta sin identidad de Microsoft ni una **cuenta de invitado** de otra organización (B2B): no está en el directorio (§9.3), así que no abre «Mis suplencias» ni su buscador.
 - El portal lo comprueba en el servidor en cada acción, no solo escondiendo botones.
 
 ### 17.2 «Mis suplencias» (cada persona)
