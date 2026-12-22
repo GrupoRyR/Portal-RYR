@@ -123,7 +123,12 @@ El token se envía como en el resto de la API:
 Authorization: Bearer <token>
 ```
 
-El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). Cómo se emite `delegations:read` para cada app sigue abierto (sección 14, pregunta 1).
+El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). `delegations:read` se emite igual que `work:write` (decisión de Jhon, 2026-12-22):
+
+- Solo el súper administrador (`super_admin`) lo da, en **Administración › Integraciones**.
+- Darlo pide confirmar de nuevo la sesión con Microsoft si la última confirmación tiene más de 10 minutos, como dice [`docs/api.md`](api.md), sección 1. La cuenta de emergencia no puede darlo.
+- Puede ir en la misma integración que ya tiene `work:write`; no hace falta un token aparte.
+- Jhon autoriza cada app que lo recibe, una por una.
 
 ---
 
@@ -337,7 +342,7 @@ El portal existe **solo en producción**: no hay un portal de staging. Una app e
 Regla para las apps (Tesorería ya la eligió): «En staging, la app usa un doble de `active` y `changes` con GUID inventados; nunca se conecta al Portal de producción. Antes de producción, una prueba de humo con una integración de prueba del Portal, si existe.»
 
 - El doble vive dentro de la propia app y prueba las secciones 6 y 7 con respuestas fijas armadas con los ejemplos de este contrato (5.1, 6 y 7): también `items: []`, `has_more: true`, una fila revocada por `portal` y otra por `directory_sync`, `410` y `422`.
-- La integración de prueba del portal, con datos inventados, solo existe si Jhon la aprueba (sección 14, pregunta 2). Mientras tanto no hay prueba de humo contra el portal.
+- La integración de prueba del portal, con datos inventados, solo existe si Jhon la aprueba (sección 14, pregunta 1). Mientras tanto no hay prueba de humo contra el portal.
 
 ---
 
@@ -390,8 +395,7 @@ Pruebas (sección 11):
 
 Las decide Jhon.
 
-1. **Emisión de los tokens con `delegations:read`.** Abrir este permiso y crear el token de cada app necesita el «sí» de Jhon, app por app. Falta decidir cómo se emite: quién lo crea (¿solo el súper administrador, como `work:write`?), si exige confirmar de nuevo la sesión con Microsoft, y si se puede combinar con `work:write` en la misma integración o va en una aparte.
-2. **Integración de prueba del portal.** ¿Se crea en el portal de producción una integración de prueba, solo con datos inventados, para la prueba de humo de cada app antes de producción (sección 11)? Necesita la decisión de Jhon. Hasta entonces, staging prueba solo contra un doble y no hay prueba de humo contra el portal.
+1. **Integración de prueba del portal.** ¿Se crea en el portal de producción una integración de prueba, solo con datos inventados, para la prueba de humo de cada app antes de producción (sección 11)? Necesita la decisión de Jhon. Hasta entonces, staging prueba solo contra un doble y no hay prueba de humo contra el portal.
 
 ---
 
@@ -402,5 +406,6 @@ Las decide Jhon.
 | 0.1.0 | 2026-12-22 | Primer borrador, con el diseño de Arquitectura e integración (2026-12-14) y la decisión de Jhon: crean una suplencia la cuenta titular y un administrador del portal, nadie más. Lectura por `delegations:read`, vigentes con `active` y copia con el cursor `seq` de `changes`. |
 | 0.1.0 | 2026-12-22 | Revisión de Integración: `seq` global, creciente y con huecos, asignado en la misma transacción con `SELECT … FOR UPDATE`; `401` en errores; consulta en vivo con 3 s como máximo; nueva sección 11 de pruebas desde staging (doble de `active` y `changes`, nunca producción; prueba de humo solo con una integración de prueba del portal, si Jhon la aprueba); `revoked_by: null` en la revocación automática y nuevo campo `revoked_via` (`portal` o `directory_sync`); forma de `active` (`200` con `items`, nunca `404`), cuerpo del `410` con `code`, `limit` de 1 a 500 (por defecto 100) y `next_cursor` sin cambios. Se cierran las preguntas de `revoked_by` y de la forma de las respuestas; las demás llevan la recomendación de Integración. |
 | 0.1.0 | 2026-12-22 | Decisiones del usuario sobre §14: crean, editan y revocan la titular y un administrador (`portal_admin` o `super_admin`), nunca la cuenta de emergencia; la suplente puede renunciar (`revoked_by` = suplente, `revoked_via: "portal"`); solo se editan `starts_at` y `ends_at`, y cambiar la suplente es revocar y crear; validaciones de la pantalla (sin inicio en el pasado, con 5 minutos de tolerancia; 90 días como máximo; suplente en el directorio sincronizado; sin cruces con la misma titular y la misma suplente); avisos de la pantalla del portal, fuera de la API. Quedan abiertas la emisión de tokens y la integración de prueba. |
+| 0.1.0 | 2026-12-22 | Decisión de Jhon sobre la emisión de `delegations:read` (sección 3): la da solo el súper administrador, con la misma confirmación de sesión que `work:write`, puede ir en la misma integración, y Jhon autoriza cada app. Queda abierta la integración de prueba. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
