@@ -1,6 +1,6 @@
 # Contrato de integración: suplencias — Portal RYR
 
-> **Versión 0.1.0, aprobada por Jhon (2026-12-22).** Nada de esto está construido todavía en el portal (`origin/main` 7bab6c7).
+> **Versión 0.1.1, aprobada por Jhon (2026-12-22).** Nada de esto está construido todavía en el portal (`origin/main` 3c458eb).
 > Es el acuerdo entre el portal y las apps que necesitan saber quién suple a quién, para que ambos lados se construyan por separado y encajen.
 
 Este documento es para los equipos de las apps que leen las suplencias y para quien implemente la parte del portal. Nace del pedido de Tesorería (`buzon/portal/20261203-tesoreria-011.md` del centro de oficinas) y del diseño de Arquitectura e integración (`investigaciones/20261214-suplencias-portal.md` del centro).
@@ -10,7 +10,7 @@ Lo común con el [contrato de tareas y aprobaciones](contrato-tareas-aprobacione
 | Dato | Valor |
 |---|---|
 | **Identificador** | `portal-suplencias` |
-| **Versión** | 0.1.0 |
+| **Versión** | 0.1.1 |
 | **Estado** | Aprobado (`approved`) |
 | **Dueño** | `portal` |
 | **Consumidores** | `tesoreria` (primer consumidor) |
@@ -69,6 +69,7 @@ Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo d
 
 - Solo se pueden editar `starts_at` y `ends_at`.
 - **Cambiar la suplente no es una edición:** es revocar la suplencia y crear otra. Así un `id` nunca cambia de persona.
+- Una suplencia revocada no se edita: su `status` es final.
 - Cada edición recibe un `seq` nuevo y sale en el feed (7.3).
 - Una edición cumple las mismas validaciones de 2.4. La de no empezar en el pasado solo se aplica si la edición cambia `starts_at`: acortar `ends_at` de una suplencia que ya empezó es válido.
 
@@ -301,7 +302,7 @@ En 0.1.0 el portal no purga filas. Si algún día lo hace, un cursor anterior a 
 3. **Sin cadenas** (5.3): la app solo usa suplencias directas.
 4. **Dos o más suplentes a la vez:** la app manda la tarea a todas y la primera que actúa la cierra.
 5. **Copia fresca:** el cron de cada app lee `changes` **cada 5 minutos o menos**.
-6. **Consulta en vivo para dinero y aprobaciones:** para pagar, aprobar u otra acción con dinero o aprobación, la app consulta `active?as=substitute` **en el momento** de la acción y espera la respuesta **3 s como máximo**. Solo si el portal no responde en ese tiempo, o falla, usa su copia y lo deja en la auditoría: «verificado con la copia de las 10:05».
+6. **Consulta en vivo para dinero y aprobaciones:** para pagar, aprobar u otra acción con dinero o aprobación, la app consulta `active?as=substitute` **en el momento** de la acción y espera la respuesta **3 s como máximo**. Usa su copia **solo** si el portal no responde en ese tiempo, hay un error de red, o responde `429` o `5xx`, y lo deja en la auditoría: «verificado con la copia de las 10:05». Un `401`, `403` o `422` **bloquea** la acción con suplencia: son errores de la app (token revocado, sin `delegations:read`, IP no permitida o parámetros mal formados), no del portal, y la copia no los resuelve.
 7. **Auditoría:** la app guarda «por X en reemplazo de Y» con el `id` de la suplencia, para rastrearla en el portal.
 8. **Comparar instantes:** la app compara fechas como instantes, con su zona, y respeta el intervalo semiabierto (5.3).
 
@@ -380,7 +381,7 @@ Uso:
 - [ ] No hereda suplencias en cadena.
 - [ ] Comprueba el rol de la suplente en esa empresa antes de dejarla actuar.
 - [ ] No deja que nadie apruebe ni pague lo propio, tampoco como suplente.
-- [ ] Para dinero o aprobaciones consulta `active?as=substitute` en el momento, con 3 s como máximo; si el portal no responde, usa la copia y lo registra.
+- [ ] Para dinero o aprobaciones consulta `active?as=substitute` en el momento, con 3 s como máximo; usa la copia solo ante tiempo agotado, error de red, `429` o `5xx`, y lo registra; ante `401`, `403` o `422` bloquea la acción con suplencia.
 - [ ] Trata `"items": []` de `active` como «sin suplencias vigentes».
 - [ ] Guarda «por X en reemplazo de Y» con el `id` de la suplencia.
 - [ ] Guarda solo las filas de sus propios usuarios, si así lo decide.
@@ -407,5 +408,6 @@ Ninguna por ahora.
 | 0.1.0 | 2026-12-22 | Decisión de Jhon sobre la emisión de `delegations:read` (sección 3): la da solo el súper administrador, con la misma confirmación de sesión que `work:write`, puede ir en la misma integración, y Jhon autoriza cada app. Queda abierta la integración de prueba. |
 | 0.1.0 | 2026-12-22 | Decisión de Jhon sobre la prueba antes de producción (sección 11): no hay integración de prueba en el portal; la app hace una prueba de humo de solo lectura con su token real el día que pasa a producción. Sin preguntas abiertas. |
 | 0.1.0 | 2026-12-22 | Jhon aprueba el contrato completo («Sí, apruebo»). Pasa de `draft` a `approved`; será `published` cuando el código esté en `main`. |
+| 0.1.1 | 2026-12-22 | PATCH por la revisión del Revisor, aprobado por Jhon («Sí, hazlo»): la consulta en vivo de 8.6 usa la copia solo ante tiempo agotado, error de red, `429` o `5xx`, y un `401`, `403` o `422` bloquea la acción (antes «o falla» podía leerse como fallar abierto); una suplencia revocada no se edita (2.2). |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
