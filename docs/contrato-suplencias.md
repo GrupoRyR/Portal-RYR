@@ -47,28 +47,61 @@ App ── GET /api/v1/delegations/changes ─▶ Portal   (cambios para la copi
 
 ---
 
-## 2. Crear y revocar una suplencia
+## 2. Crear, editar y revocar una suplencia
 
-Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo de lectura para las apps.
+Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo de lectura para las apps. Las reglas de esta sección las decidió Jhon el 2026-12-22.
 
-**Quién puede crear una suplencia** (decisión de Jhon, 2026-12-22):
+### 2.1 Quién puede hacer qué
 
-- la **cuenta titular**, es decir, la persona que se va a ausentar;
-- un **administrador del portal**.
+| Acción | Quién |
+|---|---|
+| **Crear** | La **cuenta titular** (la persona que se va a ausentar) o un **administrador del portal**. |
+| **Editar** | Quien puede crearla: la cuenta titular o un administrador del portal. |
+| **Revocar** | La cuenta titular o un administrador del portal. |
+| **Renunciar** | La **cuenta suplente**, sobre una suplencia donde ella es la suplente. |
 
-Nadie más: ni el jefe de la persona ni la suplente.
+- **Administrador del portal** quiere decir el administrador (`portal_admin`) y el súper administrador (`super_admin`) del [manual de administración](manual-administracion.md), sección 1.2.
+- **La cuenta de emergencia no puede crear, editar ni revocar**: no tiene `oid` para figurar en `created_by` ni en `revoked_by`.
+- Nadie más crea una suplencia: ni el jefe de la persona ni la suplente.
+- Además, el portal revoca solo cuando la sincronización del directorio desactiva una de las dos cuentas (7.4).
 
-**Quién puede revocarla** (propuesta, pendiente de confirmar en la sección 14): las mismas dos, la cuenta titular y un administrador del portal. Además, el portal la revoca solo cuando la sincronización del directorio desactiva una de las dos cuentas (sección 7.4).
+### 2.2 Ediciones
 
-Lo que el portal rechaza al crear:
+- Solo se pueden editar `starts_at` y `ends_at`.
+- **Cambiar la suplente no es una edición:** es revocar la suplencia y crear otra. Así un `id` nunca cambia de persona.
+- Cada edición recibe un `seq` nuevo y sale en el feed (7.3).
+- Una edición cumple las mismas validaciones de 2.4. La de no empezar en el pasado solo se aplica si la edición cambia `starts_at`: acortar `ends_at` de una suplencia que ya empezó es válido.
+
+### 2.3 Renuncia de la suplente
+
+- Una renuncia es una revocación: `status: revoked`, `revoked_by` con la cuenta suplente y `revoked_via: "portal"`.
+- Al renunciar, el portal avisa a la cuenta titular y a los administradores del portal, para que nombren a otra persona (2.5).
+
+### 2.4 Validaciones al crear y al editar
+
+El portal rechaza:
 
 - que la suplente sea la misma cuenta que la titular;
-- que la suplente sea otra cuenta de la misma persona. Para esto el portal sí usa `person_id`, solo para rechazar, nunca para autorizar (contrato de tareas §8, punto 2).
+- que la suplente sea otra cuenta de la misma persona. Para esto el portal sí usa `person_id`, solo para rechazar, nunca para autorizar (contrato de tareas §8, punto 2);
+- que `starts_at` esté en el pasado, con una tolerancia de **5 minutos** (al crear, o al cambiar `starts_at` en una edición);
+- que dure más de **90 días** entre `starts_at` y `ends_at`;
+- que la cuenta suplente no esté en el directorio sincronizado. Basta con que tenga cuenta allí, aunque nunca haya entrado al portal;
+- que se cruce en el tiempo con otra suplencia activa de la **misma titular y la misma suplente**.
 
-Lo que el portal permite:
+El portal permite:
 
 - **titular y suplente en empresas (inquilinos) distintos**, como pide Tesorería;
-- **dos o más suplentes a la vez** para la misma titular.
+- **dos o más suplentes a la vez** para la misma titular, siempre que sean cuentas distintas.
+
+### 2.5 Avisos
+
+Los avisos son un comportamiento de la pantalla del portal, **no son parte de la API**: las apps no los reciben ni los envían.
+
+- Cuando se crea o se revoca una suplencia, el portal avisa a la **cuenta suplente**.
+- Si quien la creó o la revocó fue un administrador, avisa también a la **cuenta titular**.
+- Cuando la suplente renuncia, avisa a la cuenta titular y a los administradores del portal (2.3).
+
+### 2.6 Varias cuentas de una misma persona
 
 Si una persona tiene cuenta en Segurex y en Derivados y se ausenta de las dos, son **dos suplencias**, una por cuenta. La pantalla puede ofrecer «crear también para mis otras cuentas», pero cada fila sigue siendo de cuenta a cuenta.
 
@@ -90,7 +123,7 @@ El token se envía como en el resto de la API:
 Authorization: Bearer <token>
 ```
 
-El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). Cómo se emite `delegations:read` para cada app sigue abierto (sección 14).
+El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). Cómo se emite `delegations:read` para cada app sigue abierto (sección 14, pregunta 1).
 
 ---
 
@@ -141,7 +174,7 @@ Los GUID de los ejemplos son inventados. La documentación y las pruebas usan so
 | `status` | `active` o `revoked`. |
 | `created_by` | Cuenta que la creó, `{tenant_id, oid}`: la titular o un administrador (sección 2). |
 | `created_at` | Cuándo se creó. ISO 8601 con zona. |
-| `revoked_by` | Cuenta que la revocó, `{tenant_id, oid}`. `null` si no está revocada o si la revocación fue automática (7.4). |
+| `revoked_by` | Cuenta que la revocó, `{tenant_id, oid}`: la titular, un administrador o, si renunció, la suplente (2.3). `null` si no está revocada o si la revocación fue automática (7.4). |
 | `revoked_at` | Cuándo se revocó, o `null`. |
 | `revoked_via` | Por dónde se revocó: `"portal"` (una persona en la pantalla del portal) o `"directory_sync"` (la sincronización del directorio, 7.4). `null` si no está revocada. Es el canal, no un motivo personal. |
 | `seq` | Cursor de la sección 7. Es **global** (un solo contador para todas las suplencias), **solo crece** y **puede tener huecos**. El portal lo sube en cada alta, edición o revocación. |
@@ -242,8 +275,8 @@ Con una fecha se pierden o se repiten cambios hechos en el mismo segundo, y se d
 ### 7.3 Ediciones y revocaciones
 
 - **Nunca se borra una fila.** Revocar deja `status: revoked`, llena `revoked_at` y `revoked_via`, sube el `seq` y la fila sale en el feed.
-- Una revocación hecha por una persona en la pantalla del portal lleva `revoked_via: "portal"` y su cuenta en `revoked_by`.
-- **Una edición** (por ejemplo, acortar `ends_at`) también sube el `seq` y sale en el feed.
+- Una revocación hecha por una persona en la pantalla del portal, también la renuncia de la suplente (2.3), lleva `revoked_via: "portal"` y su cuenta en `revoked_by`.
+- **Una edición** (solo `starts_at` o `ends_at`, 2.2; por ejemplo, acortar `ends_at`) también sube el `seq` y sale en el feed.
 - Como cada fila tiene un solo `seq`, el feed trae el último estado de cada fila, no cada paso intermedio.
 
 ### 7.4 Cuentas dadas de baja
@@ -304,7 +337,7 @@ El portal existe **solo en producción**: no hay un portal de staging. Una app e
 Regla para las apps (Tesorería ya la eligió): «En staging, la app usa un doble de `active` y `changes` con GUID inventados; nunca se conecta al Portal de producción. Antes de producción, una prueba de humo con una integración de prueba del Portal, si existe.»
 
 - El doble vive dentro de la propia app y prueba las secciones 6 y 7 con respuestas fijas armadas con los ejemplos de este contrato (5.1, 6 y 7): también `items: []`, `has_more: true`, una fila revocada por `portal` y otra por `directory_sync`, `410` y `422`.
-- La integración de prueba del portal, con datos inventados, solo existe si Jhon la aprueba (sección 14, pregunta 7). Mientras tanto no hay prueba de humo contra el portal.
+- La integración de prueba del portal, con datos inventados, solo existe si Jhon la aprueba (sección 14, pregunta 2). Mientras tanto no hay prueba de humo contra el portal.
 
 ---
 
@@ -355,20 +388,10 @@ Pruebas (sección 11):
 
 ## 14. Preguntas abiertas
 
-Las decide Jhon. Cada una trae la recomendación de Integración, salvo la 1 y la 7.
+Las decide Jhon.
 
 1. **Emisión de los tokens con `delegations:read`.** Abrir este permiso y crear el token de cada app necesita el «sí» de Jhon, app por app. Falta decidir cómo se emite: quién lo crea (¿solo el súper administrador, como `work:write`?), si exige confirmar de nuevo la sesión con Microsoft, y si se puede combinar con `work:write` en la misma integración o va en una aparte.
-2. **Qué administrador.** ¿«Administrador del portal» es el súper administrador (`super_admin`), el administrador (`portal_admin`) o los dos? La cuenta de emergencia no tiene `oid`, así que no podría figurar en `created_by`.
-   Recomendación de Integración: `portal_admin` y `super_admin`; la cuenta de emergencia no puede crear ni revocar.
-3. **Quién revoca.** Se propone que revoquen las mismas dos que crean: la cuenta titular y un administrador. Falta confirmarlo, y decidir si la suplente puede renunciar a una suplencia.
-   Recomendación de Integración: además, la suplente puede renunciar.
-4. **Ediciones.** Qué se puede editar (¿solo `starts_at` y `ends_at`?, ¿también la suplente?) y quién puede hacerlo. El diseño solo dice que una edición sube el `seq`.
-   Recomendación de Integración: solo se editan `starts_at` y `ends_at`. Cambiar la suplente es revocar y crear otra, para que un `id` nunca cambie de persona.
-5. **Validaciones de la pantalla.** Además de lo de la sección 2: ¿una suplencia puede empezar en el pasado?, ¿hay una duración máxima?, ¿la cuenta suplente debe haber entrado alguna vez al portal o basta con que esté en el directorio sincronizado?
-   Recomendación de Integración: no puede empezar en el pasado (con unos minutos de tolerancia); dura 90 días como máximo; la suplente debe tener cuenta en el directorio sincronizado, aunque nunca haya entrado; se rechazan dos suplencias que se cruzan en el tiempo con la misma titular y la misma suplente.
-6. **Avisos.** ¿El portal avisa a la suplente (o a la titular, si la creó un administrador) cuando se crea o se revoca una suplencia?
-   Recomendación de Integración: avisar a la suplente al crear y al revocar, y a la titular cuando lo hizo un administrador.
-7. **Integración de prueba del portal.** ¿Se crea en el portal de producción una integración de prueba, solo con datos inventados, para la prueba de humo de cada app antes de producción (sección 11)? Necesita la decisión de Jhon. Hasta entonces, staging prueba solo contra un doble y no hay prueba de humo contra el portal.
+2. **Integración de prueba del portal.** ¿Se crea en el portal de producción una integración de prueba, solo con datos inventados, para la prueba de humo de cada app antes de producción (sección 11)? Necesita la decisión de Jhon. Hasta entonces, staging prueba solo contra un doble y no hay prueba de humo contra el portal.
 
 ---
 
@@ -378,5 +401,6 @@ Las decide Jhon. Cada una trae la recomendación de Integración, salvo la 1 y l
 |---|---|---|
 | 0.1.0 | 2026-12-22 | Primer borrador, con el diseño de Arquitectura e integración (2026-12-14) y la decisión de Jhon: crean una suplencia la cuenta titular y un administrador del portal, nadie más. Lectura por `delegations:read`, vigentes con `active` y copia con el cursor `seq` de `changes`. |
 | 0.1.0 | 2026-12-22 | Revisión de Integración: `seq` global, creciente y con huecos, asignado en la misma transacción con `SELECT … FOR UPDATE`; `401` en errores; consulta en vivo con 3 s como máximo; nueva sección 11 de pruebas desde staging (doble de `active` y `changes`, nunca producción; prueba de humo solo con una integración de prueba del portal, si Jhon la aprueba); `revoked_by: null` en la revocación automática y nuevo campo `revoked_via` (`portal` o `directory_sync`); forma de `active` (`200` con `items`, nunca `404`), cuerpo del `410` con `code`, `limit` de 1 a 500 (por defecto 100) y `next_cursor` sin cambios. Se cierran las preguntas de `revoked_by` y de la forma de las respuestas; las demás llevan la recomendación de Integración. |
+| 0.1.0 | 2026-12-22 | Decisiones del usuario sobre §14: crean, editan y revocan la titular y un administrador (`portal_admin` o `super_admin`), nunca la cuenta de emergencia; la suplente puede renunciar (`revoked_by` = suplente, `revoked_via: "portal"`); solo se editan `starts_at` y `ends_at`, y cambiar la suplente es revocar y crear; validaciones de la pantalla (sin inicio en el pasado, con 5 minutos de tolerancia; 90 días como máximo; suplente en el directorio sincronizado; sin cruces con la misma titular y la misma suplente); avisos de la pantalla del portal, fuera de la API. Quedan abiertas la emisión de tokens y la integración de prueba. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
