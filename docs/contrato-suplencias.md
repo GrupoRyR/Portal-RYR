@@ -58,7 +58,7 @@ Se hace en una **pantalla del portal**, no por la API. La API de 0.1.0 es solo d
 
 Nadie más: ni el jefe de la persona ni la suplente.
 
-**Quién puede revocarla** (propuesta, pendiente de confirmar en la sección 13): las mismas dos, la cuenta titular y un administrador del portal. Además, el portal la revoca solo cuando la sincronización del directorio desactiva una de las dos cuentas (sección 7.4).
+**Quién puede revocarla** (propuesta, pendiente de confirmar en la sección 14): las mismas dos, la cuenta titular y un administrador del portal. Además, el portal la revoca solo cuando la sincronización del directorio desactiva una de las dos cuentas (sección 7.4).
 
 Lo que el portal rechaza al crear:
 
@@ -90,7 +90,7 @@ El token se envía como en el resto de la API:
 Authorization: Bearer <token>
 ```
 
-El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). Cómo se emite `delegations:read` para cada app sigue abierto (sección 13).
+El token se crea, se guarda, se rota y se revoca igual que los demás ([`docs/api.md`](api.md), sección 1; contrato de tareas §2.2). Cómo se emite `delegations:read` para cada app sigue abierto (sección 14).
 
 ---
 
@@ -122,6 +122,7 @@ Aplicadas a las suplencias:
   "created_at": "2026-12-14T10:12:00-05:00",
   "revoked_by": null,
   "revoked_at": null,
+  "revoked_via": null,
   "seq": 1042
 }
 ```
@@ -140,11 +141,14 @@ Los GUID de los ejemplos son inventados. La documentación y las pruebas usan so
 | `status` | `active` o `revoked`. |
 | `created_by` | Cuenta que la creó, `{tenant_id, oid}`: la titular o un administrador (sección 2). |
 | `created_at` | Cuándo se creó. ISO 8601 con zona. |
-| `revoked_by` | Cuenta que la revocó, `{tenant_id, oid}`, o `null`. |
+| `revoked_by` | Cuenta que la revocó, `{tenant_id, oid}`. `null` si no está revocada o si la revocación fue automática (7.4). |
 | `revoked_at` | Cuándo se revocó, o `null`. |
-| `seq` | Número que el portal sube en cada alta, edición o revocación. Es el cursor de la sección 7. |
+| `revoked_via` | Por dónde se revocó: `"portal"` (una persona en la pantalla del portal) o `"directory_sync"` (la sincronización del directorio, 7.4). `null` si no está revocada. Es el canal, no un motivo personal. |
+| `seq` | Cursor de la sección 7. Es **global** (un solo contador para todas las suplencias), **solo crece** y **puede tener huecos**. El portal lo sube en cada alta, edición o revocación. |
 
 **No hay campo de motivo.** Así «incapacidad» o «licencia» no viajan a ninguna app.
+
+> **Nota para quien implemente el portal: `seq`.** Asigne el `seq` en la **misma transacción** que la escritura de la suplencia, tomándolo de una fila contadora bloqueada con `SELECT … FOR UPDATE`. Si no, dos escrituras simultáneas pueden confirmar 1043 antes que 1042, y una app que ya leyó `after=1043` pierde 1042 para siempre. Que haya huecos no importa; que se confirme un número menor después de uno mayor, sí.
 
 ### 5.3 Intervalo, estado y vencimiento
 
@@ -171,7 +175,14 @@ curl -s "https://apps.segurexlatam.net/api/v1/delegations/active?tenant_id=6f1c2
 | `as` | `principal`: quién suple a esta cuenta en ese momento. `substitute`: a quién suple esta cuenta en ese momento. |
 | `at` | Opcional. El instante de la consulta, ISO 8601 **con zona**. Por defecto, ahora. Sin zona responde `422`, como `due_at` en el contrato de tareas §3.2. |
 
-Responde las suplencias (recurso de la sección 5) vigentes en `at` (5.3) para esa cuenta en ese papel. La forma exacta de la respuesta sigue abierta (sección 13).
+Responde `200` con las suplencias (recurso de la sección 5) vigentes en `at` (5.3) para esa cuenta en ese papel:
+
+```json
+{ "items": [ { "id": "dlg_01JF8K2Q3W", "…": "…" } ] }
+```
+
+- Sin cursor: es una consulta de un momento, no una página.
+- Si no hay ninguna vigente, responde `200` con `"items": []`. **Nunca `404`.**
 
 Usos:
 
@@ -203,6 +214,7 @@ curl -s "https://apps.segurexlatam.net/api/v1/delegations/changes?after=1041&lim
       "created_at": "2026-12-14T10:12:00-05:00",
       "revoked_by": null,
       "revoked_at": null,
+      "revoked_via": null,
       "seq": 1042
     }
   ],
@@ -223,21 +235,24 @@ Con una fecha se pierden o se repiten cambios hechos en el mismo segundo, y se d
 4. Si `has_more` es `true`, pide de nuevo con `after=<next_cursor>` hasta que sea `false`.
 5. En la siguiente pasada de su cron, pide desde el último `next_cursor` guardado.
 
-`limit` es la cantidad de filas por página; el ejemplo usa 500. Su máximo y su valor por defecto siguen abiertos (sección 13).
+- `limit` es la cantidad de filas por página: de 1 a 500, por defecto 100. Fuera de ese rango responde `422`.
+- Sin cambios nuevos, responde `"items": []`, `next_cursor` igual al `after` recibido (nunca `null`) y `has_more: false`.
+- `seq` puede tener huecos (5.2): la app no espera números seguidos.
 
 ### 7.3 Ediciones y revocaciones
 
-- **Nunca se borra una fila.** Revocar deja `status: revoked`, llena `revoked_by` y `revoked_at`, sube el `seq` y la fila sale en el feed.
+- **Nunca se borra una fila.** Revocar deja `status: revoked`, llena `revoked_at` y `revoked_via`, sube el `seq` y la fila sale en el feed.
+- Una revocación hecha por una persona en la pantalla del portal lleva `revoked_via: "portal"` y su cuenta en `revoked_by`.
 - **Una edición** (por ejemplo, acortar `ends_at`) también sube el `seq` y sale en el feed.
 - Como cada fila tiene un solo `seq`, el feed trae el último estado de cada fila, no cada paso intermedio.
 
 ### 7.4 Cuentas dadas de baja
 
-Cuando la sincronización del directorio desactiva una cuenta, el portal revoca las suplencias activas donde está, como titular o como suplente. Esas revocaciones salen en el feed.
+Cuando la sincronización del directorio desactiva una cuenta, el portal revoca las suplencias activas donde está, como titular o como suplente. Esas revocaciones llevan `revoked_by: null` y `revoked_via: "directory_sync"`, y salen en el feed.
 
 ### 7.5 Cursor vencido: `410`
 
-En 0.1.0 el portal no purga filas. Si algún día lo hace, un cursor anterior a la purga responde `410` con el código `cursor_expired`. La app borra su copia y recarga desde `after=0`.
+En 0.1.0 el portal no purga filas. Si algún día lo hace, un cursor anterior a la purga responde `410` con el cuerpo de error JSON de [`docs/api.md`](api.md), sección 4, y `"code": "cursor_expired"`. La app borra su copia y recarga desde `after=0`.
 
 ---
 
@@ -248,7 +263,7 @@ En 0.1.0 el portal no purga filas. Si algún día lo hace, un cursor anterior a 
 3. **Sin cadenas** (5.3): la app solo usa suplencias directas.
 4. **Dos o más suplentes a la vez:** la app manda la tarea a todas y la primera que actúa la cierra.
 5. **Copia fresca:** el cron de cada app lee `changes` **cada 5 minutos o menos**.
-6. **Consulta en vivo para dinero y aprobaciones:** para pagar, aprobar u otra acción con dinero o aprobación, la app consulta `active?as=substitute` **en el momento** de la acción. Solo si el portal no responde usa su copia, y lo deja en la auditoría: «verificado con la copia de las 10:05».
+6. **Consulta en vivo para dinero y aprobaciones:** para pagar, aprobar u otra acción con dinero o aprobación, la app consulta `active?as=substitute` **en el momento** de la acción y espera la respuesta **3 s como máximo**. Solo si el portal no responde en ese tiempo, o falla, usa su copia y lo deja en la auditoría: «verificado con la copia de las 10:05».
 7. **Auditoría:** la app guarda «por X en reemplazo de Y» con el `id` de la suplencia, para rastrearla en el portal.
 8. **Comparar instantes:** la app compara fechas como instantes, con su zona, y respeta el intervalo semiabierto (5.3).
 
@@ -271,9 +286,10 @@ Los errores y límites son los del contrato de tareas §9.1 y §9.2 y de [`docs/
 
 | Código | Cuándo |
 |---|---|
+| `401` | Falta el token, no existe, fue revocado o fue reemplazado al rotarlo (contrato de tareas §9.1). |
 | `403` | El token no tiene el permiso `delegations:read`, o la llamada viene de una IP que no está en su lista. |
-| `410` | `cursor_expired`: el cursor es anterior a una purga (7.5). Recargue desde `after=0`. |
-| `422` | Datos inválidos, por ejemplo `at` sin zona horaria. `errors` dice qué parámetro falló. |
+| `410` | `"code": "cursor_expired"`: el cursor es anterior a una purga (7.5). Recargue desde `after=0`. |
+| `422` | Datos inválidos, por ejemplo `at` sin zona horaria o `limit` fuera de 1 a 500. `errors` dice qué parámetro falló. |
 | `429` | Demasiadas llamadas. Espere los segundos de `Retry-After`. |
 | `5xx` | Error del portal. Reintente con espera creciente. Para una acción con dinero o aprobación, aplique la regla 6 de la sección 8. |
 
@@ -281,7 +297,18 @@ Las dos llamadas son de lectura: repetirlas siempre es seguro. El límite de lla
 
 ---
 
-## 11. Versiones y compatibilidad
+## 11. Pruebas desde staging
+
+El portal existe **solo en producción**: no hay un portal de staging. Una app en staging no se conecta al portal real sin una decisión de Jhon.
+
+Regla para las apps (Tesorería ya la eligió): «En staging, la app usa un doble de `active` y `changes` con GUID inventados; nunca se conecta al Portal de producción. Antes de producción, una prueba de humo con una integración de prueba del Portal, si existe.»
+
+- El doble vive dentro de la propia app y prueba las secciones 6 y 7 con respuestas fijas armadas con los ejemplos de este contrato (5.1, 6 y 7): también `items: []`, `has_more: true`, una fila revocada por `portal` y otra por `directory_sync`, `410` y `422`.
+- La integración de prueba del portal, con datos inventados, solo existe si Jhon la aprueba (sección 14, pregunta 7). Mientras tanto no hay prueba de humo contra el portal.
+
+---
+
+## 12. Versiones y compatibilidad
 
 - **Versión semántica:** MAJOR rompe a los consumidores; MINOR agrega (un campo o un endpoint nuevo); PATCH solo cambia el texto.
 - **La app ignora los campos que no conoce**, para que un cambio MINOR no la rompa.
@@ -292,7 +319,7 @@ Las dos llamadas son de lectura: repetirlas siempre es seguro. El límite de lla
 
 ---
 
-## 12. Lista de chequeo para el equipo de la app
+## 13. Lista de chequeo para el equipo de la app
 
 Registro:
 
@@ -302,7 +329,8 @@ Registro:
 Copia:
 
 - [ ] La primera carga usa `after=0`, y las siguientes el último `next_cursor` guardado.
-- [ ] Pide de nuevo mientras `has_more` sea `true`.
+- [ ] Pide de nuevo mientras `has_more` sea `true`; usa `limit` entre 1 y 500.
+- [ ] No espera `seq` seguidos: puede haber huecos.
 - [ ] Reemplaza cada fila por su `id`; no borra filas revocadas, las marca.
 - [ ] Ante `410`, borra la copia y recarga desde `after=0`.
 - [ ] El cron corre cada 5 minutos o menos.
@@ -314,29 +342,41 @@ Uso:
 - [ ] No hereda suplencias en cadena.
 - [ ] Comprueba el rol de la suplente en esa empresa antes de dejarla actuar.
 - [ ] No deja que nadie apruebe ni pague lo propio, tampoco como suplente.
-- [ ] Para dinero o aprobaciones consulta `active?as=substitute` en el momento; si el portal no responde, usa la copia y lo registra.
+- [ ] Para dinero o aprobaciones consulta `active?as=substitute` en el momento, con 3 s como máximo; si el portal no responde, usa la copia y lo registra.
+- [ ] Trata `"items": []` de `active` como «sin suplencias vigentes».
 - [ ] Guarda «por X en reemplazo de Y» con el `id` de la suplencia.
 - [ ] Guarda solo las filas de sus propios usuarios, si así lo decide.
 
+Pruebas (sección 11):
+
+- [ ] En staging, la app usa un doble de `active` y `changes` con GUID inventados; nunca se conecta al Portal de producción. Antes de producción, una prueba de humo con una integración de prueba del Portal, si existe.
+
 ---
 
-## 13. Preguntas abiertas
+## 14. Preguntas abiertas
+
+Las decide Jhon. Cada una trae la recomendación de Integración, salvo la 1 y la 7.
 
 1. **Emisión de los tokens con `delegations:read`.** Abrir este permiso y crear el token de cada app necesita el «sí» de Jhon, app por app. Falta decidir cómo se emite: quién lo crea (¿solo el súper administrador, como `work:write`?), si exige confirmar de nuevo la sesión con Microsoft, y si se puede combinar con `work:write` en la misma integración o va en una aparte.
-2. **Qué administrador.** ¿«Administrador del portal» es el súper administrador (`super_admin`), el administrador (`portal_admin`) o los dos? La cuenta de emergencia no tiene `oid`, así que no podría figurar en `created_by`: se propone que no pueda crear ni revocar.
+2. **Qué administrador.** ¿«Administrador del portal» es el súper administrador (`super_admin`), el administrador (`portal_admin`) o los dos? La cuenta de emergencia no tiene `oid`, así que no podría figurar en `created_by`.
+   Recomendación de Integración: `portal_admin` y `super_admin`; la cuenta de emergencia no puede crear ni revocar.
 3. **Quién revoca.** Se propone que revoquen las mismas dos que crean: la cuenta titular y un administrador. Falta confirmarlo, y decidir si la suplente puede renunciar a una suplencia.
+   Recomendación de Integración: además, la suplente puede renunciar.
 4. **Ediciones.** Qué se puede editar (¿solo `starts_at` y `ends_at`?, ¿también la suplente?) y quién puede hacerlo. El diseño solo dice que una edición sube el `seq`.
-5. **`revoked_by` en una revocación automática.** Cuando la sincronización del directorio revoca (7.4), no hay una cuenta que revoque. ¿`revoked_by` va en `null`, o lleva otro valor?
-6. **Forma exacta de las respuestas.** Falta fijar: el envoltorio de la respuesta de `active` (¿`items`, como `changes`?), dónde va el código `cursor_expired` en el cuerpo del `410`, el máximo y el valor por defecto de `limit`, y el valor de `next_cursor` cuando no hay cambios.
-7. **Validaciones de la pantalla.** Además de lo de la sección 2: ¿una suplencia puede empezar en el pasado?, ¿hay una duración máxima?, ¿la cuenta suplente debe haber entrado alguna vez al portal o basta con que esté en el directorio sincronizado?
-8. **Avisos.** ¿El portal avisa a la suplente (o a la titular, si la creó un administrador) cuando se crea o se revoca una suplencia?
+   Recomendación de Integración: solo se editan `starts_at` y `ends_at`. Cambiar la suplente es revocar y crear otra, para que un `id` nunca cambie de persona.
+5. **Validaciones de la pantalla.** Además de lo de la sección 2: ¿una suplencia puede empezar en el pasado?, ¿hay una duración máxima?, ¿la cuenta suplente debe haber entrado alguna vez al portal o basta con que esté en el directorio sincronizado?
+   Recomendación de Integración: no puede empezar en el pasado (con unos minutos de tolerancia); dura 90 días como máximo; la suplente debe tener cuenta en el directorio sincronizado, aunque nunca haya entrado; se rechazan dos suplencias que se cruzan en el tiempo con la misma titular y la misma suplente.
+6. **Avisos.** ¿El portal avisa a la suplente (o a la titular, si la creó un administrador) cuando se crea o se revoca una suplencia?
+   Recomendación de Integración: avisar a la suplente al crear y al revocar, y a la titular cuando lo hizo un administrador.
+7. **Integración de prueba del portal.** ¿Se crea en el portal de producción una integración de prueba, solo con datos inventados, para la prueba de humo de cada app antes de producción (sección 11)? Necesita la decisión de Jhon. Hasta entonces, staging prueba solo contra un doble y no hay prueba de humo contra el portal.
 
 ---
 
-## 14. Registro de cambios
+## 15. Registro de cambios
 
 | Versión | Fecha | Cambio |
 |---|---|---|
 | 0.1.0 | 2026-12-22 | Primer borrador, con el diseño de Arquitectura e integración (2026-12-14) y la decisión de Jhon: crean una suplencia la cuenta titular y un administrador del portal, nadie más. Lectura por `delegations:read`, vigentes con `active` y copia con el cursor `seq` de `changes`. |
+| 0.1.0 | 2026-12-22 | Revisión de Integración: `seq` global, creciente y con huecos, asignado en la misma transacción con `SELECT … FOR UPDATE`; `401` en errores; consulta en vivo con 3 s como máximo; nueva sección 11 de pruebas desde staging (doble de `active` y `changes`, nunca producción; prueba de humo solo con una integración de prueba del portal, si Jhon la aprueba); `revoked_by: null` en la revocación automática y nuevo campo `revoked_via` (`portal` o `directory_sync`); forma de `active` (`200` con `items`, nunca `404`), cuerpo del `410` con `code`, `limit` de 1 a 500 (por defecto 100) y `next_cursor` sin cambios. Se cierran las preguntas de `revoked_by` y de la forma de las respuestas; las demás llevan la recomendación de Integración. |
 
 Los cambios a este contrato los decide Jhon, con un PR en el repositorio del portal (GrupoRyR/Portal-RYR).
