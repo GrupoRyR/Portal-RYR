@@ -6,6 +6,7 @@ use App\Api\StatusReporter;
 use App\Assistant\AssistantLog;
 use App\Assistant\AssistantSwitch;
 use App\Backups\BackupRequests;
+use App\Delegations\DelegationActions;
 use App\Livewire\Admin\RoleManager;
 use App\Markets\MarketSeries;
 use App\Markets\MarketUnit;
@@ -90,6 +91,11 @@ final class AuditPresenter
         'product.moved' => 'Movió',
         'product_category.moved' => 'Movió',
         'it_service.moved' => 'Movió',
+        // Suplencias (App\Delegations\DelegationActions), about the principal.
+        DelegationActions::CREATED => 'Creó una suplencia para',
+        DelegationActions::UPDATED => 'Cambió las fechas de una suplencia de',
+        DelegationActions::REVOKED => 'Revocó una suplencia de',
+        DelegationActions::RESIGNED => 'Renunció a una suplencia de',
     ];
 
     private const REJECTION_REASONS = [
@@ -239,6 +245,10 @@ final class AuditPresenter
         'value' => 'Valor',
         'valid_on' => 'Fecha',
         'source' => 'Fuente',
+        // Suplencias (App\Delegations\DelegationActions); starts_at and ends_at use «Desde» and «Hasta».
+        'delegation' => 'Suplencia',
+        'principal' => 'Titular',
+        'substitute' => 'Suplente',
     ];
 
     /** Labels of an event that differ from FIELD_LABELS (an announcement's window is «Desde»/«Hasta»). */
@@ -305,6 +315,14 @@ final class AuditPresenter
 
         if ($activity->log_name === BackupRequests::AUDIT_LOG) {
             return 'un respaldo inmediato de la base de datos';
+        }
+
+        // The principal's portal account, or the name and e-mail stored in
+        // the entry when the principal never signed in (no subject then).
+        if ($activity->log_name === DelegationActions::AUDIT_LOG) {
+            return $activity->subject instanceof User
+                ? (string) $activity->subject->name
+                : (string) data_get($activity->properties, 'attributes.principal', '');
         }
 
         $model = $activity->subject;
